@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { Colour, Kind, KINDS, MOODS } from './catalog';
+import { moodsFor, Piece, rankOutfits, suggest } from './suggest';
+
+function piece(kind: Kind, colour: Colour, more: Partial<Piece> = {}): Piece {
+  return {
+    id: `${colour}-${kind}`, kind, colour, accents: [], patterned: false,
+    dressiness: 1, moods: [], favourite: false, fitsNow: true, ...more,
+  };
+}
+const kinds = (pieces: Piece[]) => pieces.map((p) => p.kind);
+const partners = (p: Piece, closet: Piece[], ...rest: any[]) =>
+  (rankOutfits as any)(p, closet, ...rest).map((o: any) => o.pieces.filter((x: Piece) => x.id !== p.id).map((x: Piece) => x.id));
+
+const whiteShirt = piece('shirt', 'white');
+const blueJeans = piece('jeans', 'denim');
+const navyTrousers = piece('trousers', 'navy');
+const kurti = piece('kurti', 'mustard', { patterned: true, accents: ['maroon'] });
+const maroonGhagra = piece('ghagra', 'maroon');
+
+describe('three options after a tap', () => {
+  test('shows one owned outfit and two ideas', () => {
+    const s = suggest(whiteShirt, [whiteShirt, blueJeans, navyTrousers]);
+    assert.equal(s.owned.length, 1);
+    assert.equal(s.ideas.length, 2);
+  });
+  test('shows three ideas when she owns no match', () => {
+    const s = suggest(whiteShirt, [whiteShirt]);
+    assert.equal(s.owned.length, 0);
+    assert.equal(s.ideas.length, 3);
+  });
+  test('ideas are different kinds, and none is the kind already shown', () => {
+    const s = suggest(whiteShirt, [whiteShirt, blueJeans], 'casual');
+    const all = [...s.ideas.map((i) => i.kind), 'jeans'];
+    assert.equal(new Set(all).size, 3);
+  });
+  test('never offers to sell her something she owns', () => {
+    const closet = [whiteShirt, ...(['black', 'white', 'beige', 'navy', 'brown', 'grey', 'denim'] as Colour[]).map((c) => piece('trousers', c))];
+    const { ideas } = suggest(whiteShirt, closet, 'formal');
+    assert.equal(ideas.length, 2);
+    for (const i of ideas) {
+      assert.ok(!closet.some((p) => p.kind === i.kind && p.colour === i.colour), `${i.colour} ${i.kind}`);
+    }
+  });
+  test('ideas link to a Myntra search', () => {
+    const [idea] = suggest(whiteShirt, [whiteShirt]).ideas;
+    assert.match(idea.link, /^https:\/\/www\.myntra\.com\/[a-z-]+$/);
+  });
+  test('tapping a bottom suggests tops', () => {
+    const s = suggest(piece('shorts', 'denim'), [whiteShirt], 'casual');
+    assert.deepEqual(kinds(s.owned[0].pieces).sort(), ['shirt', 'shorts']);
+    for (const i of s.ideas) assert.equal(KINDS[i.kind].area, 'upper');
+  });
+  test('every matchable kind gives three options from an empty closet', () => {
+    let checked = 0;
+    for (const k of Object.keys(KINDS) as Kind[]) {
+      if (KINDS[k].area === 'other') continue;
+      const p = piece(k, 'black', { dressiness: 2 });
+      const n = suggest(p, [p]).ideas.length;
+      if (!moodsFor(p).length) continue;
+      assert.equal(n, 3, k);
+      checked++;
+    }
+    // Active top, gym tights and sports shoes wait for the gym mood in release two.
+    assert.equal(checked, Object.values(KINDS).filter((k) => k.area !== 'other').length - 3);
+  });
+});
+
+describe('ideas to buy', () => {
+  test('pick up a colour from the print', () => {
+    assert.ok(suggest(kurti, [kurti], 'festive').ideas.some((i) => i.colour === 'maroon'));
+  });
+  test('a saree gets a blouse and footwear, never a bottom', () => {
+    const areas = suggest(piece('saree', 'red'), [], 'office').ideas.map((i) => KINDS[i.kind].area);
+    assert.deepEqual([...new Set(areas)], ['upper', 'footwear']);
+  });
+  test('keep to what the mood allows', () => {
+    const picks = suggest(whiteShirt, [], 'office').ideas.map((i) => i.kind);
+    assert.deepEqual(picks, ['trousers', 'palazzo', 'jeans']);
+  });
+});
+
+describe('ideas stay useful', () => {
+  test('a shirt gets bottoms, never a dress or shoes', () => {
+    const picks = suggest(whiteShirt, [], 'formal').ideas.map((i) => i.kind);
+    assert.deepEqual(picks, ['trousers', 'skirt', 'trousers']);
+  });
+  test('a second colour is offered when she has the first', () => {
+    const closet = [{ ...navyTrousers, favourite: true }, piece('skirt', 'black')];
+    const { ideas } = suggest(whiteShirt, closet, 'formal');
+    assert.equal(ideas[0].kind, 'skirt');
+    assert.notEqual(ideas[0].colour, 'black');
+  });
+  test('the colour that suits most of her closet comes first', () => {
+    const prints = ['red', 'pink', 'black'].map((c) => piece('kurti', c as Colour, { patterned: true, accents: ['green'] }));
+    const idea = suggest(piece('kurti', 'white'), prints, 'festive').ideas.find((i) => i.kind === 'palazzo');
+    assert.equal(idea?.colour, 'green');
+  });
+  test('a heavy lehenga still gets fusion ideas', () => {
+    assert.equal(suggest(piece('ghagra', 'red', { dressiness: 3 }), [], 'fusion').ideas.length, 3);
+  });
+  test('sneakers in fusion only bring jeans', () => {
+    const picks = suggest(piece('sneakers', 'white', { dressiness: 2 }), [], 'fusion').ideas.map((i) => i.kind);
+    assert.deepEqual([...new Set(picks)], ['jeans']);
+  });
+  test('a dupatta brings bottoms that are worn with one', () => {
+    for (const i of suggest(piece('dupatta', 'red'), [], 'festive').ideas) {
+      assert.ok(['ghagra', 'sharara', 'salwar', 'churidar'].includes(i.kind), i.kind);
+    }
+  });
+  test('ideas share the mood of the outfit above them', () => {
+    const s = suggest(whiteShirt, [piece('shorts', 'denim')]);
+    assert.equal(s.owned[0].mood, 'casual');
+    for (const i of s.ideas) assert.equal(i.mood, 'casual');
+  });
+  test('denim is searched for as blue jeans', () => {
+    const idea = suggest(piece('tshirt', 'white'), [], 'casual').ideas.find((i) => i.kind === 'jeans');
+    assert.equal(idea?.link, 'https://www.myntra.com/women-blue-jeans');
+  });
+  test('a wedding saree is offered gold footwear before black', () => {
+    const shoes = suggest(piece('saree', 'red', { dressiness: 2 }), [], 'wedding').ideas.filter((i) => KINDS[i.kind].area === 'footwear');
+    assert.equal(shoes[0].colour, 'gold');
+  });
+});
+
+describe('moods', () => {
+  test('the same outfit is listed once, not once per mood', () => {
+    assert.equal(rankOutfits(whiteShirt, [blueJeans]).length, 1);
+  });
+  test('trousers come before jeans at the office when both match', () => {
+    assert.deepEqual(partners(whiteShirt, [blueJeans, navyTrousers], 'office'), [['navy-trousers'], ['denim-jeans']]);
+  });
+  test('a shirt works as a saree blouse in fusion, not in formal', () => {
+    const saree = piece('saree', 'red');
+    assert.equal(rankOutfits(saree, [whiteShirt], 'fusion').length, 1);
+    assert.deepEqual(rankOutfits(saree, [whiteShirt], 'formal'), []);
+  });
+  test('office gives a white shirt trousers, not a ghagra', () => {
+    assert.deepEqual(partners(whiteShirt, [maroonGhagra, navyTrousers], 'office'), [['navy-trousers']]);
+  });
+  test('fusion gives a white shirt a ghagra, not trousers', () => {
+    assert.deepEqual(partners(whiteShirt, [maroonGhagra, navyTrousers], 'fusion'), [['maroon-ghagra']]);
+  });
+  test('the first suggestion for a shirt is everyday, not fusion', () => {
+    assert.deepEqual(partners(whiteShirt, [maroonGhagra, blueJeans])[0], ['denim-jeans']);
+  });
+  test('only moods that suit the piece are offered', () => {
+    assert.deepEqual(moodsFor(whiteShirt), ['office', 'formal', 'casual', 'fusion']);
+    assert.deepEqual(moodsFor(piece('ghagra', 'red', { dressiness: 3 })), ['festive', 'wedding', 'fusion']);
+  });
+  test('a mood she picked herself overrides the rules', () => {
+    const shorts = piece('shorts', 'black', { moods: ['office'] });
+    assert.ok(moodsFor(shorts).includes('office'));
+    assert.deepEqual(partners(whiteShirt, [shorts], 'office'), [['black-shorts']]);
+  });
+  test('swimwear is only a record', () => {
+    const swim = piece('swimwear', 'black');
+    assert.deepEqual(moodsFor(swim), []);
+    assert.deepEqual(suggest(swim, [swim, blueJeans]), { owned: [], ideas: [] });
+  });
+});
+
+describe('outfits that must never appear', () => {
+  test('mustard with purple', () => {
+    assert.deepEqual(rankOutfits(piece('kurti', 'mustard'), [piece('palazzo', 'purple')], 'festive'), []);
+    assert.equal(rankOutfits(piece('kurti', 'pink'), [piece('palazzo', 'purple')], 'festive').length, 1);
+  });
+  test('a kurti with shorts', () => {
+    assert.deepEqual(partners(kurti, [piece('shorts', 'white'), blueJeans], 'casual'), [['denim-jeans']]);
+  });
+  test('a dress with a bottom', () => {
+    const [o] = rankOutfits(piece('dress', 'black'), [blueJeans, piece('flats', 'black')], 'casual');
+    assert.deepEqual(kinds(o.pieces), ['dress', 'flats']);
+  });
+  test('sneakers with a saree', () => {
+    const saree = piece('saree', 'red', { dressiness: 2 });
+    const closet = [piece('saree_blouse', 'gold', { dressiness: 2 }), whiteShirt, piece('sneakers', 'white')];
+    for (const mood of ['office', 'festive', 'wedding', 'fusion'] as const) {
+      const [o] = rankOutfits(saree, closet, mood);
+      assert.ok(o, mood);
+      assert.ok(!kinds(o.pieces).includes('sneakers'), mood);
+      assert.deepEqual(o.missing, ['footwear'], mood);
+    }
+  });
+  test('sneakers with a ghagra, even in fusion', () => {
+    const [o] = rankOutfits(whiteShirt, [maroonGhagra, piece('sneakers', 'white')], 'fusion');
+    assert.deepEqual(kinds(o.pieces), ['shirt', 'ghagra']);
+  });
+  test('a bridal ghagra with a plain office shirt', () => {
+    const closet = [piece('ghagra', 'maroon', { dressiness: 3 }), piece('ghagra', 'green', { dressiness: 2 })];
+    assert.deepEqual(partners(whiteShirt, closet, 'fusion'), [['green-ghagra']]);
+  });
+  test('a t-shirt as a saree blouse', () => {
+    const closet = [piece('tshirt', 'black'), piece('saree_blouse', 'gold')];
+    assert.deepEqual(partners(piece('saree', 'red'), closet, 'office'), [['gold-saree_blouse']]);
+  });
+  test('a lehenga blouse with jeans', () => {
+    const denim = { ...blueJeans, moods: ['festive' as const] };
+    assert.deepEqual(partners(piece('lehenga_blouse', 'gold'), [denim, maroonGhagra], 'festive'), [['maroon-ghagra']]);
+  });
+  test('two heavy pieces, unless both are Indian', () => {
+    const heavy = { dressiness: 3 as const };
+    const top = piece('crop_top', 'gold', heavy);
+    assert.deepEqual(partners(top, [piece('ghagra', 'red', heavy), piece('ghagra', 'green', { dressiness: 2 })], 'fusion'), [['green-ghagra']]);
+    assert.equal(rankOutfits(piece('long_kurta', 'gold', heavy), [piece('sharara', 'red', heavy)], 'wedding').length, 1);
+  });
+  test('short kurti with leggings, which need a long kurta', () => {
+    const closet = [piece('leggings', 'black'), navyTrousers];
+    assert.deepEqual(partners(piece('kurti', 'red'), closet, 'office'), [['navy-trousers']]);
+    assert.equal(rankOutfits(piece('long_kurta', 'red'), closet, 'office').length, 2);
+  });
+  test('sneakers with a saree, even if she tagged them festive', () => {
+    const closet = [piece('saree_blouse', 'gold'), piece('sneakers', 'white', { moods: ['festive'] })];
+    assert.deepEqual(kinds(rankOutfits(piece('saree', 'red'), closet, 'festive')[0].pieces), ['saree', 'saree_blouse']);
+  });
+  test('two Indian pieces called fusion', () => {
+    assert.deepEqual(partners(kurti, [piece('palazzo', 'maroon'), blueJeans], 'fusion'), [['denim-jeans']]);
+  });
+  test('two busy prints', () => {
+    const closet = [piece('palazzo', 'green', { patterned: true }), piece('palazzo', 'white', { patterned: true }), piece('palazzo', 'maroon')];
+    assert.deepEqual(partners(kurti, closet, 'festive'), [['maroon-palazzo']]);
+  });
+});
+
+describe('colour', () => {
+  test('a colour from the print beats a clashing colour', () => {
+    assert.deepEqual(partners(kurti, [piece('palazzo', 'purple'), piece('palazzo', 'maroon')], 'festive'), [['maroon-palazzo']]);
+  });
+  test('a neutral beats an opposite colour', () => {
+    const red = piece('kurti', 'red');
+    const ids = partners(red, [piece('palazzo', 'blue'), piece('palazzo', 'beige')], 'festive').map((x: string[]) => x[0]);
+    assert.equal(ids[0], 'beige-palazzo');
+  });
+});
+
+describe('neighbours on the colour wheel', () => {
+  test('pink sits closer to red than blue does', () => {
+    assert.deepEqual(partners(piece('kurti', 'red'), [piece('palazzo', 'blue'), piece('palazzo', 'pink')], 'festive')[0], ['pink-palazzo']);
+  });
+});
+
+describe('completing an outfit', () => {
+  test('a saree brings its blouse and footwear', () => {
+    const closet = [piece('saree_blouse', 'gold', { dressiness: 2, patterned: true }), piece('heels', 'gold', { dressiness: 2 })];
+    const [o] = rankOutfits(piece('saree', 'red', { dressiness: 2, patterned: true }), closet, 'wedding');
+    assert.deepEqual(kinds(o.pieces), ['saree', 'saree_blouse', 'heels']);
+  });
+  test('a lehenga brings its dupatta', () => {
+    const closet = [piece('lehenga_blouse', 'gold', { dressiness: 3 }), piece('dupatta', 'red', { dressiness: 3, patterned: true })];
+    const [o] = rankOutfits(piece('ghagra', 'red', { dressiness: 3 }), closet, 'wedding');
+    assert.deepEqual(kinds(o.pieces), ['lehenga_blouse', 'ghagra', 'dupatta']);
+  });
+  test('a lehenga worn with a shirt is Indo-Western and has no dupatta', () => {
+    const [o] = rankOutfits(whiteShirt, [maroonGhagra, piece('dupatta', 'red', { moods: ['fusion'] })], 'fusion');
+    assert.deepEqual(kinds(o.pieces), ['shirt', 'ghagra']);
+    assert.match(o.reason, /Indo-Western/);
+  });
+  test('a kurta and sharara get a dupatta for a wedding, not for the office', () => {
+    const dressy = { dressiness: 2 as const, moods: ['office' as const, 'wedding' as const] };
+    const kurta = piece('long_kurta', 'maroon', dressy);
+    const closet = [piece('sharara', 'gold', dressy), piece('dupatta', 'gold', dressy)];
+    assert.deepEqual(kinds(rankOutfits(kurta, closet, 'wedding')[0].pieces), ['long_kurta', 'sharara', 'dupatta']);
+    assert.deepEqual(kinds(rankOutfits(kurta, closet, 'office')[0].pieces), ['long_kurta', 'sharara']);
+  });
+  test('tapping a dupatta shows only outfits that wear one', () => {
+    const closet = [piece('lehenga_blouse', 'gold'), maroonGhagra, kurti, piece('palazzo', 'maroon')];
+    assert.deepEqual(rankOutfits(piece('dupatta', 'red'), closet, 'festive').map((o) => kinds(o.pieces)[0]).sort(), ['kurti', 'lehenga_blouse']);
+    for (const o of rankOutfits(piece('dupatta', 'red'), closet, 'festive')) assert.deepEqual(kinds(o.pieces).slice(1), ['ghagra', 'dupatta']);
+  });
+  test('a favourite wins between two equally good shoes', () => {
+    const shoes = [piece('flats', 'black'), piece('flats', 'beige', { favourite: true })];
+    assert.equal(rankOutfits(whiteShirt, [navyTrousers, ...shoes], 'office')[0].pieces[2].id, 'beige-flats');
+  });
+  test('names the part she is missing', () => {
+    const [lehenga] = rankOutfits(maroonGhagra, [piece('lehenga_blouse', 'gold')], 'festive');
+    assert.deepEqual(lehenga.missing, ['dupatta', 'footwear']);
+    const [noShoes] = rankOutfits(whiteShirt, [navyTrousers], 'office');
+    assert.deepEqual(noShoes.missing, ['footwear']);
+    const [whole] = rankOutfits(whiteShirt, [navyTrousers, piece('flats', 'black')], 'office');
+    assert.deepEqual(whole.missing, []);
+  });
+  test('sneakers join a fusion outfit only with jeans', () => {
+    const [o] = rankOutfits(piece('kurti', 'red'), [blueJeans, piece('sneakers', 'white')], 'fusion');
+    assert.deepEqual(kinds(o.pieces), ['kurti', 'jeans', 'sneakers']);
+    const [t] = rankOutfits(piece('kurti', 'red'), [navyTrousers, piece('sneakers', 'white')], 'fusion');
+    assert.deepEqual(kinds(t.pieces), ['kurti', 'trousers']);
+  });
+  test('the best matching footwear is chosen', () => {
+    const [o] = rankOutfits(kurti, [piece('palazzo', 'maroon'), piece('juttis', 'purple'), piece('juttis', 'green'), piece('juttis', 'gold')], 'festive');
+    assert.equal(o.pieces[2].id, 'gold-juttis');
+  });
+  test('every mood gives a complete outfit from a closet of every kind', () => {
+    const all = (Object.keys(KINDS) as Kind[]).map((k) => piece(k, 'black', { dressiness: 2 }));
+    for (const mood of MOODS) {
+      const whole = all.flatMap((p) => rankOutfits(p, all, mood)).filter((o) => !o.missing.length);
+      assert.ok(whole.length, mood);
+      for (const o of whole) for (const p of o.pieces) assert.ok(moodsFor(p).includes(mood), `${mood} ${p.kind}`);
+    }
+  });
+  test('tapping footwear gives a full outfit with it', () => {
+    const [o] = rankOutfits(piece('sneakers', 'white'), [piece('tshirt', 'black'), blueJeans], 'casual');
+    assert.deepEqual(kinds(o.pieces), ['tshirt', 'jeans', 'sneakers']);
+  });
+});
+
+describe('her choices', () => {
+  test('not for me brings the next outfit in that mood only', () => {
+    const closet = [blueJeans, navyTrousers];
+    const [first, second] = partners(whiteShirt, closet, 'office');
+    const no = [{ a: first[0], b: whiteShirt.id, mood: 'office' as const }];
+    assert.deepEqual(partners(whiteShirt, closet, 'office', no), [second]);
+    assert.equal(partners(whiteShirt, closet, 'casual', no).length, 2);
+  });
+  test('not for me brings clearly different bottoms, not twins', () => {
+    const twins = [1, 2, 3].map((n) => piece('trousers', 'navy', { id: `navy${n}` }));
+    const top3 = rankOutfits(whiteShirt, [...twins, blueJeans, piece('skirt', 'black')], 'office').slice(0, 3);
+    assert.deepEqual(top3.map((o) => o.pieces[1].kind).sort(), ['jeans', 'skirt', 'trousers']);
+  });
+  test('not for me on shoes brings other shoes with the same dress', () => {
+    const dress = piece('dress', 'red');
+    const closet = [piece('flats', 'black'), piece('heels', 'gold')];
+    const [first] = partners(dress, closet, 'office');
+    assert.equal(partners(dress, closet, 'office', [{ a: dress.id, b: first[0], mood: 'office' }]).length, 1);
+    assert.notDeepEqual(partners(dress, closet, 'office', [{ a: dress.id, b: first[0], mood: 'office' }])[0], first);
+  });
+  test('a favourite moves up but never turns a poor pair into a match', () => {
+    const closet = [blueJeans, navyTrousers];
+    for (const p of closet) {
+      const liked = closet.map((c) => (c === p ? { ...c, favourite: true } : c));
+      assert.deepEqual(partners(whiteShirt, liked, 'office')[0], [p.id]);
+    }
+    assert.deepEqual(rankOutfits(kurti, [piece('palazzo', 'purple', { favourite: true })], 'festive'), []);
+  });
+  test('a piece that does not fit right now is never suggested', () => {
+    assert.deepEqual(partners(whiteShirt, [{ ...blueJeans, fitsNow: false }, navyTrousers], 'office'), [['navy-trousers']]);
+  });
+});
+
+test('a big closet answers fast enough to feel instant', () => {
+  const colours: Colour[] = ['black', 'white', 'red', 'green', 'blue', 'pink', 'beige', 'navy', 'grey', 'mustard'];
+  const many = (k: Kind, n: number) => Array.from({ length: n }, (_, i) => piece(k, colours[i % 10], { id: `${k}${i}` }));
+  const closet = [...many('tshirt', 50), ...many('jeans', 25), ...many('trousers', 25), ...many('sneakers', 10)];
+  const start = performance.now();
+  suggest(closet[0], closet);
+  suggest(closet[100], closet);
+  assert.ok(performance.now() - start < 500);
+});
