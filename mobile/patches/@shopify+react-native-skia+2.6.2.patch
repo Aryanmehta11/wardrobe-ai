@@ -1,0 +1,21 @@
+diff --git a/node_modules/@shopify/react-native-skia/src/external/reanimated/useVideoLoading.ts b/node_modules/@shopify/react-native-skia/src/external/reanimated/useVideoLoading.ts
+index 58c64b6..5393752 100644
+--- a/node_modules/@shopify/react-native-skia/src/external/reanimated/useVideoLoading.ts
++++ b/node_modules/@shopify/react-native-skia/src/external/reanimated/useVideoLoading.ts
+@@ -5,8 +5,6 @@ import { Skia } from "../../skia";
+ 
+ import Rea from "./ReanimatedProxy";
+ 
+-const runtime = Rea.createWorkletRuntime("video-metadata-runtime");
+-
+ type VideoSource = string | null;
+ 
+ export const useVideoLoading = (source: VideoSource) => {
+@@ -22,6 +20,7 @@ export const useVideoLoading = (source: VideoSource) => {
+   );
+   useEffect(() => {
+     if (source) {
++      const runtime = Rea.createWorkletRuntime("video-metadata-runtime");
+       Rea.runOnRuntime(runtime, cb)(source);
+     }
+   }, [cb, source]);
