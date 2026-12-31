@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { Scan } from '../src/scan/result';
-import { PICTURE } from './backend';
+import type { Colour, Kind } from '../src/matching/catalog';
+import { PICTURE, USER_ID, type Backend } from './backend';
 
 const cutout = `data:image/webp;base64,${PICTURE.toString('base64')}`;
 export const KURTI: Scan = { problem: null, kinds: ['kurti', 'tunic', 'long_kurta'], colours: ['mustard', 'gold', 'yellow'], cutout };
@@ -25,4 +26,14 @@ export async function choosePhoto(page: Page) {
 export async function scan(page: Page) {
   await button(page, 'Scan').click();
   await choosePhoto(page);
+}
+
+/** Clothes she saved earlier. The first one's id is '1'. */
+export function addPieces(backend: Backend, ...pieces: [Kind, Colour, object?][]) {
+  for (const [kind, main_colour, more] of pieces) {
+    const id = String(backend.items.size + 1);
+    const photo_path = `${USER_ID}/${id}.webp`;
+    backend.photos.set(photo_path, 1);
+    backend.items.set(id, { id, kind, main_colour, photo_path, dressiness: 1, occasions: ['casual'], is_favourite: false, removed_at: null, ...more });
+  }
 }

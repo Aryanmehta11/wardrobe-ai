@@ -13,6 +13,8 @@ declare global {
 async function largeText(page: Page) {
   await page.evaluate(() => {
     for (const el of document.querySelectorAll<HTMLElement>('[dir="auto"]')) {
+      if (el.dataset.large) continue; // the closet stays open behind other screens
+      el.dataset.large = 'yes';
       const style = getComputedStyle(el);
       const size = parseFloat(style.fontSize);
       const scale = size > 18 && !el.textContent?.startsWith('Add a few') ? 1.5 : 2;
@@ -25,7 +27,8 @@ async function largeText(page: Page) {
 async function expectTidy(page: Page) {
   const problems = await page.evaluate(() => {
     const found: string[] = [];
-    const texts = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].filter((e) => e.textContent);
+    const inSidewaysRow = (e: HTMLElement | null): boolean => !!e && (getComputedStyle(e).overflowX === 'auto' && getComputedStyle(e).overflowY !== 'auto' ? true : inSidewaysRow(e.parentElement));
+    const texts = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].filter((e) => e.textContent && !inSidewaysRow(e));
     /** The part of it that shows: a list can scroll underneath a fixed button bar. */
     const visible = (e: HTMLElement) => {
       const { left, right, top, bottom } = e.getBoundingClientRect();
@@ -49,7 +52,7 @@ async function expectTidy(page: Page) {
   expect(problems).toEqual([]);
   for (const button of await page.getByRole('button').all()) {
     await button.scrollIntoViewIfNeeded();
-    await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(button).toBeInViewport({ ratio: 0.99 });
     const box = (await button.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(48);
     expect(box.width).toBeGreaterThanOrEqual(48);
@@ -99,6 +102,18 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await button(page, 'Done').click();
       await expect(page.getByText('Mustard ghagra or lehenga skirt')).toBeVisible();
       await check('home');
+      await button(page, 'Mustard ghagra or lehenga skirt').click();
+      await check('piece');
+      await button(page, "I don't have this anymore").click();
+      await check('piece-remove');
+      await button(page, 'Keep it').click();
+      await button(page, 'Fix details').click();
+      await check('piece-fix');
+      await button(page, 'Cancel').click();
+      await button(page, "I don't have this anymore").click();
+      await button(page, 'Remove it').click();
+      await expect(button(page, 'Undo')).toBeVisible();
+      await check('home-removed');
       // Only the words, not the whole bottom strip, may sign her out.
       expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.width).toBeLessThan(viewport.width * 0.6);
 

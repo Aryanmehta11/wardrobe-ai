@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -105,6 +106,7 @@ export function useSession() {
     phone.locked = true;
     try {
       await phone.clear();
+      await Image.clearDiskCache(); // her clothes photos
     } catch (error) {
       phone.locked = false;
       throw error;

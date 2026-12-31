@@ -1,12 +1,25 @@
+import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraIcon, EmptyRail } from '../components/Art';
 import Button from '../components/Button';
+import Choice from '../components/Choice';
 import type { Piece } from '../closet';
 import { color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
+import { KINDS } from '../matching/catalog';
 import { pieceName, type Draft } from '../scan/draft';
+
+const FILTERS: Record<string, (piece: Piece) => boolean> = {
+  All: () => true,
+  Favourites: ({ favourite }) => favourite,
+  Tops: ({ kind }) => KINDS[kind].area === 'upper',
+  Bottoms: ({ kind }) => KINDS[kind].area === 'lower',
+  'Full outfits': ({ kind }) => KINDS[kind].area === 'full',
+  Footwear: ({ kind }) => KINDS[kind].area === 'footwear',
+  More: ({ kind }) => ['dupatta', 'other'].includes(KINDS[kind].area),
+};
 
 type Props = {
   name: string;
@@ -14,14 +27,21 @@ type Props = {
   pieces: Piece[] | null | 'unavailable';
   /** A piece she scanned but hasn't saved. */
   waiting: Draft | null;
+  notice: string;
+  /** The piece she just removed, while she can still undo it here. */
+  removed: Piece | null;
   onScan: () => void;
   onContinue: () => void;
+  onOpen: (id: string) => void;
+  onUndo: () => void;
   onSignOut: () => Promise<void>;
 };
 
-export default function HomeScreen({ name, pieces, waiting, onScan, onContinue, onSignOut }: Props) {
+export default function HomeScreen({ name, pieces, waiting, notice, removed, onScan, onContinue, onOpen, onUndo, onSignOut }: Props) {
   const insets = useSafeAreaInsets();
   const [message, setMessage] = useState('');
+  const [filter, setFilter] = useState('All');
+  const shown = Array.isArray(pieces) ? pieces.filter(FILTERS[filter]) : [];
 
   return (
     <View style={styles.screen}>
@@ -47,18 +67,44 @@ export default function HomeScreen({ name, pieces, waiting, onScan, onContinue, 
             <Button kind="main" label="Finish adding it" onPress={onContinue} />
           </View>
         )}
+        <View aria-live="polite" collapsable={false}>
+          {removed && (
+            <View style={styles.waiting}>
+              <Text style={styles.text}>{pieceName(removed)} removed.</Text>
+              <Button kind="quiet" label="Undo" onPress={onUndo} />
+            </View>
+          )}
+          {notice !== '' && Array.isArray(pieces) && (
+            <View style={styles.notice}>
+              <Text style={[styles.text, styles.message]}>{notice}</Text>
+            </View>
+          )}
+        </View>
         {Array.isArray(pieces) && pieces.length ? (
-          <View style={styles.pieces}>
-            {pieces.map((piece) => (
-              <View key={piece.id} style={styles.piece}>
-                {piece.photo ? (
-                  <Image source={{ uri: piece.photo }} style={styles.photo} resizeMode="contain" />
-                ) : (
-                  <View style={[styles.photo, styles.noPhoto, { backgroundColor: SWATCH[piece.colour] }]} />
-                )}
-                <Text style={styles.pieceName}>{pieceName(piece)}</Text>
-              </View>
-            ))}
+          <View style={{ flexGrow: 1 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.filters}>
+              {Object.keys(FILTERS).map((name) => <Choice key={name} label={name} on={name === filter} onPress={() => setFilter(name)} />)}
+            </ScrollView>
+            <View style={styles.count}>
+              <Text role="heading" style={styles.countText} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{filter} {shown.length}</Text>
+            </View>
+            {!shown.length && (
+              <Text style={styles.text}>
+                {filter === 'Favourites' ? 'Open a piece and tap its heart to keep it here.' : 'Nothing here yet.'}
+              </Text>
+            )}
+            <View style={styles.pieces}>
+              {shown.map((piece) => (
+                <Pressable key={piece.id} role="button" aria-label={pieceName(piece)} onPress={() => onOpen(piece.id)} style={styles.piece}>
+                  {piece.photoPath ? (
+                    <Image source={{ uri: piece.photo ?? undefined, cacheKey: piece.photoPath }} style={styles.photo} contentFit="contain" />
+                  ) : (
+                    <View style={[styles.photo, styles.noPhoto, { backgroundColor: SWATCH[piece.colour] }]} />
+                  )}
+                  <Text style={styles.pieceName}>{pieceName(piece)}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         ) : (
           <View style={styles.empty}>
@@ -108,6 +154,10 @@ const styles = StyleSheet.create({
   text: { textAlign: 'center', fontFamily: font.text, fontSize: 17, lineHeight: 24, color: color.inkSoft },
   waiting: { margin: 20, marginBottom: 0, padding: 16, gap: 12, borderRadius: 20, backgroundColor: '#F6EFF4' },
   pieces: { flexGrow: 1, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start', padding: 10 },
+  filters: { gap: 6, paddingHorizontal: 20, paddingTop: 16 },
+  count: { paddingHorizontal: 20, paddingTop: 16 },
+  countText: { fontFamily: font.heading, fontSize: 20, lineHeight: 26, color: color.ink },
+  notice: { paddingHorizontal: 20, paddingTop: 16 },
   piece: { width: '50%', padding: 10, gap: 8 },
   photo: { height: 180 },
   noPhoto: { borderRadius: 20, borderWidth: 1, borderColor: '#DEDBE3' },

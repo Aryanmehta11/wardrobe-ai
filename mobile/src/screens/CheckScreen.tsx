@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
@@ -8,15 +9,15 @@ import { color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
 import { KINDS, MOODS, type Area, type Colour, type Dressiness, type Kind } from '../matching/catalog';
 import { changeKind, pieceName, type Draft } from '../scan/draft';
 
-const AREAS: Record<Area, string> = { upper: 'Tops', lower: 'Bottoms', full: 'Full outfits', footwear: 'Footwear', dupatta: 'Dupattas', other: 'More' };
+export const AREAS: Record<Area, string> = { upper: 'Tops', lower: 'Bottoms', full: 'Full outfits', footwear: 'Footwear', dupatta: 'Dupattas', other: 'More' };
 const DRESSY: [Dressiness, string][] = [[1, 'Simple'], [2, 'Dressy'], [3, 'Heavy']];
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
 const ALL_COLOURS = Object.keys(SWATCH) as Colour[];
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 
-type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; onRetake: () => void };
+type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; photoPath?: string };
 
-export default function CheckScreen({ draft, saving, onChange, onSave, onRetake }: Props) {
+export default function CheckScreen({ draft, saving, onChange, onSave, onOther, saved = false, photoPath }: Props) {
   const insets = useSafeAreaInsets();
   const { kind, colour, kinds, colours, dressiness, moods, cutout } = draft;
   const [allKinds, setAllKinds] = useState(!kinds.length);
@@ -30,7 +31,7 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onRetake 
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <View style={[styles.picture, { paddingTop: insets.top + 12 }]}>
-          {cutout && <Image source={{ uri: cutout }} style={styles.image} resizeMode="contain" aria-label="Your piece" />}
+          {cutout && <Image source={{ uri: cutout, cacheKey: photoPath }} style={styles.image} contentFit="contain" alt="Your piece" />}
         </View>
         <View style={styles.details}>
           <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(draft) || 'What is it?'}</Text>
@@ -67,11 +68,11 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onRetake 
           {saving === 'failed' && <Text style={styles.message}>It isn't saved yet. Check your internet and try again.</Text>}
         </View>
         {kind && colour ? (
-          <Button kind="main" label={saving === 'busy' ? 'Saving…' : 'Save to my closet'} busy={saving === 'busy'} onPress={onSave} />
+          <Button kind="main" label={saving === 'busy' ? 'Saving…' : saved ? 'Save changes' : 'Save to my closet'} busy={saving === 'busy'} onPress={onSave} />
         ) : (
           <Text style={styles.missing}>Choose the kind and colour to save it.</Text>
         )}
-        {saving !== 'busy' && <Button kind="quiet" label="Scan again" onPress={onRetake} />}
+        {saving !== 'busy' && <Button kind="quiet" label={saved ? 'Cancel' : 'Scan again'} onPress={onOther} />}
       </View>
     </View>
   );

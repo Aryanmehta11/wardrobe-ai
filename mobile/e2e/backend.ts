@@ -81,8 +81,22 @@ export class Backend {
     if (call.path.startsWith('/storage/v1/object/sign/clothes/')) return route.fulfill({ contentType: 'image/webp', body: PICTURE });
 
     switch (`${call.method} ${call.path}`) {
-      case 'GET /rest/v1/items':
-        return json(200, [...this.items.values()].reverse());
+      case 'GET /rest/v1/items': {
+        const before = call.query.get('removed_at')!.match(/^lt\.(.+)/)?.[1];
+        return json(200, [...this.items.values()].reverse().filter(({ removed_at }) => (before ? removed_at && removed_at < before : !removed_at)));
+      }
+      case 'PATCH /rest/v1/items': {
+        if (this.failSaves[0] === 'item') return this.failSaves.shift(), route.abort('internetdisconnected');
+        const id = call.query.get('id')!.replace('eq.', '');
+        this.items.set(id, { ...this.items.get(id), ...call.body });
+        return route.fulfill({ status: 204, headers });
+      }
+      case 'DELETE /rest/v1/items':
+        for (const id of call.query.get('id')!.replace(/^in\.\(|\)$/g, '').split(',')) this.items.delete(id);
+        return route.fulfill({ status: 204, headers });
+      case 'DELETE /storage/v1/object/clothes':
+        for (const path of call.body.prefixes) this.photos.delete(path);
+        return json(200, []);
       case 'POST /rest/v1/items': {
         const failure = ['item', 'answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
         if (failure !== 'item') this.items.set(call.body.id, call.body);

@@ -1,4 +1,4 @@
-import { button, KURTI, scan, scannerSees } from './scanner';
+import { addPieces, button, KURTI, scan, scannerSees } from './scanner';
 import { expect, googleButton, hoursLater, PICTURE, signIn, test, title, USER_ID } from './backend';
 
 test('a clear photo is saved in one tap and hangs in her closet', async ({ page, backend }) => {
@@ -122,7 +122,7 @@ test('A10: a session that ends mid-scan brings her back to the same piece', asyn
 
 test('someone else signing in on this phone sees none of her clothes', async ({ page, context, backend }) => {
   await scannerSees(page, KURTI);
-  backend.items.set('1', { id: '1', kind: 'saree', main_colour: 'red', photo_path: null });
+  addPieces(backend, ['saree', 'red']);
   await signIn(page);
   await expect(page.getByText('Red saree')).toBeVisible();
   await scan(page);
@@ -150,13 +150,13 @@ test('A8: signing out leaves no clothes on the phone', async ({ page }) => {
 });
 
 test('her clothes still show with no internet, and an unknown closet is never called empty', async ({ page, backend }) => {
-  backend.items.set('1', { id: '1', kind: 'saree', main_colour: 'red', photo_path: null });
+  addPieces(backend, ['saree', 'red']);
   await signIn(page);
   await expect(page.getByText('Red saree')).toBeVisible();
   backend.offline = true;
   await page.reload();
   await expect(page.getByText('Red saree')).toBeVisible();
-  await page.evaluate((key) => localStorage.removeItem(key), `pieces-${USER_ID}`);
+  await page.evaluate((key) => localStorage.removeItem(key), `closet-${USER_ID}`);
   await page.reload();
   await expect(title(page, "Your clothes can't be loaded right now")).toBeVisible({ timeout: 15_000 });
 });

@@ -141,6 +141,14 @@ export function CameraIcon({ color }: { color: string }) {
   );
 }
 
+export function HeartIcon({ color, filled }: { color: string; filled: boolean }) {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill={filled ? color : 'none'} stroke={color} strokeWidth={1.8} strokeLinejoin="round">
+      <Path d="M12 20S4 15 4 9.2A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 8 2.2C20 15 12 20 12 20Z" />
+    </Svg>
+  );
+}
+
 export function CloseIcon({ color }: { color: string }) {
   return (
     <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round">

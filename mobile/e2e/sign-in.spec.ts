@@ -133,7 +133,7 @@ test.describe('Home', () => {
     await signIn(page);
     await expect.poll(() => backend.count('PATCH', '/rest/v1/profiles')).toBeGreaterThan(0);
     await expect(title(page, "Rhea's closet")).toBeVisible();
-    await expect(page.locator('[aria-live]')).toHaveText('');
+    await expect(page.locator('[aria-live]')).toHaveText(['', '']);
   });
 });
 
