@@ -1,6 +1,12 @@
 // Every difference between the phone and the browser version (which exists only for tests).
 import * as WebBrowser from 'expo-web-browser';
-import { AppState, Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
+
+declare global {
+  interface Window {
+    testLargeText?: boolean;
+  }
+}
 
 const isWeb = Platform.OS === 'web';
 
@@ -29,4 +35,10 @@ export function onAppActive(use: (active: boolean) => void) {
   if (isWeb) return () => {};
   const subscription = AppState.addEventListener('change', (state) => use(state === 'active'));
   return () => subscription.remove();
+}
+
+/** True when her text size needs more room, so side-by-side things go under each other. Browsers have no such setting; tests say. */
+export function useLargeText() {
+  const { fontScale } = useWindowDimensions();
+  return isWeb ? !!window.testLargeText : fontScale > 1.1;
 }

@@ -1,4 +1,4 @@
-import type { Colour } from './matching/catalog';
+import type { Colour, Mood } from './matching/catalog';
 
 // Colours and fonts for the new screens. (theme.ts belongs to the July screens.)
 export const color = {
@@ -27,3 +27,18 @@ export const SWATCH: Record<Colour, string> = {
   gold: '#c9a13b', silver: '#c3c6cc', red: '#c81e28', maroon: '#6e1426', orange: '#eb7823', yellow: '#f5d746', mustard: '#cd9623',
   green: '#2d7d41', teal: '#14787d', blue: '#285ac8', purple: '#6e3296', pink: '#e66ea0',
 };
+
+/** Each mood's background, its words on Home, and what to scan when there is nothing to wear for it. */
+export const MOOD: Record<Mood, { tint: string; ready: string; occasion: string; scan: string }> = {
+  office: { tint: '#A8CDD6', ready: 'Ready for the office', occasion: 'the office', scan: 'Scan a shirt or kurti, and trousers or a palazzo.' },
+  formal: { tint: '#BCC4DE', ready: 'Ready for a formal day', occasion: 'a formal day', scan: 'Scan a shirt and trousers, or a dress and heels.' },
+  casual: { tint: '#C3D59B', ready: 'Ready for a day out', occasion: 'a day out', scan: 'Scan a t-shirt or kurti, and jeans.' },
+  festive: { tint: '#F4B49B', ready: 'Ready for a festival', occasion: 'a festival', scan: 'Scan a kurti and a palazzo, or a saree and its blouse.' },
+  wedding: { tint: '#F2A9C0', ready: 'Ready for a wedding', occasion: 'a wedding', scan: 'Scan a saree and its blouse, or a dressy kurta and a sharara.' },
+  fusion: { tint: '#CDB6E6', ready: 'Ready to mix it up', occasion: 'a fusion look', scan: 'Scan a shirt or crop top, and a ghagra or palazzo.' },
+};
+export const FAVOURITE_TINT = '#F3B3C6';
+
+export const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
+
+export const NOT_SAVED = "That isn't saved. Check your internet and try again.";

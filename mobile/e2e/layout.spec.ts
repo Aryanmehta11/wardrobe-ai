@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
 import type { Scan } from '../src/scan/result';
 import { expect, googleButton, hoursLater, signIn, test, title } from './backend';
-import { button, choosePhoto, KURTI, scan } from './scanner';
+import { addPieces, button, choosePhoto, KURTI, scan, seeAll } from './scanner';
 
 declare global {
   interface Window {
     finishScan?: () => void;
+    testLargeText?: boolean;
   }
 }
 
@@ -50,7 +51,7 @@ async function expectTidy(page: Page) {
     return found;
   });
   expect(problems).toEqual([]);
-  for (const button of await page.getByRole('button').all()) {
+  for (const button of [...(await page.getByRole('button').all()), ...(await page.getByRole('link').all())]) {
     await button.scrollIntoViewIfNeeded();
     await expect(button).toBeInViewport({ ratio: 0.99 });
     const box = (await button.boundingBox())!;
@@ -62,6 +63,7 @@ async function expectTidy(page: Page) {
 for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
   for (const large of [false, true]) {
     test(`every screen fits ${viewport.width}x${viewport.height}${large ? ' with large text' : ''}`, async ({ page, context, backend }) => {
+      test.slow(); // it visits every screen
       await page.setViewportSize(viewport);
       const check = async (name: string) => {
         await page.evaluate(() => document.fonts.ready);
@@ -70,6 +72,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
         await expectTidy(page);
       };
 
+      await page.addInitScript((on) => (window.testLargeText = on), large);
       await page.addInitScript((dark) => {
         window.testScan = () => new Promise((done) => (window.finishScan = () => done(dark)));
       }, { ...KURTI, problem: 'dark' } as Scan);
@@ -89,7 +92,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await check('photo-not-clear');
       await button(page, 'Fill in the details myself').click();
       await check('check-by-hand');
-      await page.evaluate((good) => (window.testScan = async () => good), { ...KURTI, kinds: ['ghagra', 'skirt', 'gown'] as Scan['kinds'] });
+      const seesGhagra = () => page.evaluate((good) => (window.testScan = async () => good), { ...KURTI, kinds: ['ghagra', 'skirt', 'gown'] as Scan['kinds'] });
+      await seesGhagra();
       await button(page, 'Scan again').click();
       await expect(title(page, 'Add clothes')).toBeVisible();
       await check('camera');
@@ -97,12 +101,43 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await expect(title(page, 'Mustard ghagra or lehenga skirt')).toBeVisible();
       await check('check');
       await button(page, 'Save to my closet').click();
-      await expect(title(page, "It's in your closet")).toBeVisible();
+      await expect(title(page, '3 pieces that would go with it')).toBeVisible();
+      await check('saved-no-match');
+      await button(page, 'Done').click();
+      await expect(title(page, 'No office outfit yet')).toBeVisible();
+      await check('home-no-outfit');
+
+      addPieces(
+        backend, ['shirt', 'white', { occasions: ['office'] }], ['trousers', 'navy'], ['flats', 'black'], ['saree', 'red'], ['kurti', 'pink'],
+        ['swimwear', 'black', { photo_path: null }], ['dupatta', 'red'], ['jacket', 'black'], ['tshirt', 'grey'], ['tank_top', 'pink'],
+      );
+      await page.reload();
+      await expect(title(page, 'Ready for the office')).toBeVisible();
+      await check('home');
+      await button(page, 'White shirt').click();
+      await expect(title(page, 'With your navy trousers')).toBeVisible();
+      await check('goes-with');
+      backend.failSaves = ['dislike'];
+      await button(page, 'Not for me').click();
+      await expect(page.getByText("That isn't saved.").filter({ visible: true })).toBeVisible();
+      await button(page, 'Casual').click();
+      await check('goes-with-no-match');
+      await button(page, 'Back').click();
+      await seesGhagra();
+      await scan(page);
+      await button(page, 'Another kind').click();
+      await button(page, 'Tops').click();
+      await button(page, 'Shirt').click();
+      await button(page, 'Patterned').click();
+      await check('check-patterned');
+      await button(page, 'Save to my closet').click();
+      await expect(title(page, 'It goes with this')).toBeVisible();
       await check('saved');
       await button(page, 'Done').click();
-      await expect(page.getByText('Mustard ghagra or lehenga skirt')).toBeVisible();
-      await check('home');
+      await seeAll(page);
+      await check('my-clothes');
       await button(page, 'Mustard ghagra or lehenga skirt').click();
+      await button(page, 'Details').click();
       await check('piece');
       await button(page, "I don't have this anymore").click();
       await check('piece-remove');
@@ -113,6 +148,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await button(page, "I don't have this anymore").click();
       await button(page, 'Remove it').click();
       await expect(button(page, 'Undo')).toBeVisible();
+      await check('my-clothes-removed');
+      await button(page, 'Back').click();
       await check('home-removed');
       // Only the words, not the whole bottom strip, may sign her out.
       expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.width).toBeLessThan(viewport.width * 0.6);

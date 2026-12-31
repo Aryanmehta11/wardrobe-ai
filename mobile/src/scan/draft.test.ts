@@ -36,3 +36,8 @@ test('filling in by hand records no wrong guesses', () => {
   assert.equal(byHand.kind, null);
   assert.deepEqual(correctionsOf({ ...changeKind(byHand, 'saree'), colour: 'red' }), []);
 });
+
+test('a new piece is plain until she says otherwise', () => {
+  assert.equal(kurti.patterned, false);
+  assert.equal(kurti.accent, null);
+});

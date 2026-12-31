@@ -31,8 +31,9 @@ export class Backend {
   items = new Map<string, any>();
   photos = new Map<string, number>();
   corrections: any[] = [];
+  disliked: { item_a: string; item_b: string; occasion: string }[] = [];
   /** The first saves that fail, and where. */
-  failSaves: ('photo' | 'item' | 'answer lost')[] = [];
+  failSaves: ('photo' | 'item' | 'answer lost' | 'dislike')[] = [];
   calls: Call[] = [];
   unexpected: string[] = [];
   /** The clock the fake tokens are issued against, in ms. */
@@ -99,8 +100,16 @@ export class Backend {
         return json(200, []);
       case 'POST /rest/v1/items': {
         const failure = ['item', 'answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
-        if (failure !== 'item') this.items.set(call.body.id, call.body);
+        if (failure !== 'item') this.items.set(call.body.id, { is_favourite: false, fits_now: true, removed_at: null, ...call.body });
         return failure ? route.abort('internetdisconnected') : route.fulfill({ status: 201, headers });
+      }
+      case 'GET /rest/v1/disliked_pairs':
+        return json(200, this.disliked);
+      case 'POST /rest/v1/disliked_pairs': {
+        if (this.failSaves[0] === 'dislike') return this.failSaves.shift(), route.abort('internetdisconnected');
+        if (call.body.item_a >= call.body.item_b) return json(400, { message: 'item_a must come before item_b' });
+        this.disliked.push(call.body);
+        return route.fulfill({ status: 201, headers });
       }
       case 'POST /rest/v1/scan_corrections':
         this.corrections.push(...call.body);

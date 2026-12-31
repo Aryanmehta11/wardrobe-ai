@@ -10,6 +10,9 @@ export interface Draft {
   colours: Colour[];
   kind: Kind | null;
   colour: Colour | null;
+  patterned: boolean;
+  /** The colour that stands out in the pattern, if she says. */
+  accent: Colour | null;
   dressiness: Dressiness;
   moods: Mood[];
 }
@@ -28,9 +31,12 @@ export function changeKind(draft: Draft, kind: Kind): Draft {
 }
 
 export function startDraft(id: string, seen: Pick<Draft, 'kinds' | 'colours' | 'cutout' | 'seconds'>): Draft {
-  const draft: Draft = { id, ...seen, kind: null, colour: seen.colours[0] ?? null, dressiness: 1, moods: [] };
+  const draft: Draft = { id, ...seen, kind: null, colour: seen.colours[0] ?? null, patterned: false, accent: null, dressiness: 1, moods: [] };
   return seen.kinds[0] ? changeKind(draft, seen.kinds[0]) : draft;
 }
+
+/** "maroon ghagra", for the middle of a sentence */
+export const shortName = (piece: { kind: Kind; colour: Colour }) => pieceName(piece).toLowerCase().split(' or ')[0];
 
 export function correctionsOf({ kinds, colours, kind, colour }: Draft) {
   return [

@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
-import { color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
+import { capital, color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
 import { KINDS, MOODS, type Area, type Colour, type Dressiness, type Kind } from '../matching/catalog';
 import { changeKind, pieceName, type Draft } from '../scan/draft';
 
@@ -13,13 +13,12 @@ export const AREAS: Record<Area, string> = { upper: 'Tops', lower: 'Bottoms', fu
 const DRESSY: [Dressiness, string][] = [[1, 'Simple'], [2, 'Dressy'], [3, 'Heavy']];
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
 const ALL_COLOURS = Object.keys(SWATCH) as Colour[];
-const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 
 type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; photoPath?: string };
 
 export default function CheckScreen({ draft, saving, onChange, onSave, onOther, saved = false, photoPath }: Props) {
   const insets = useSafeAreaInsets();
-  const { kind, colour, kinds, colours, dressiness, moods, cutout } = draft;
+  const { kind, colour, kinds, colours, patterned, accent, dressiness, moods, cutout } = draft;
   const [allKinds, setAllKinds] = useState(!kinds.length);
   const [allColours, setAllColours] = useState(!colours.length);
   const [area, setArea] = useState<Area>(kind ? KINDS[kind].area : 'upper');
@@ -35,6 +34,7 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onOther, 
         </View>
         <View style={styles.details}>
           <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(draft) || 'What is it?'}</Text>
+          {cutout && kind === 'swimwear' && <Text style={styles.note}>Swimwear is saved without its photo.</Text>}
           <Group title="Kind">
             {allKinds && (
               <View style={[styles.choices, styles.areas]}>
@@ -48,6 +48,17 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onOther, 
             {shownColours.map((c) => <Choice key={c} label={capital(c)} dot={SWATCH[c]} on={c === colour} onPress={() => onChange({ ...draft, colour: c })} />)}
             {!allColours && <Choice label="Another colour" on={false} onPress={() => setAllColours(true)} />}
           </Group>
+          <Group title="Plain or patterned?">
+            <Choice label="Plain" on={!patterned} onPress={() => onChange({ ...draft, patterned: false, accent: null })} />
+            <Choice label="Patterned" on={patterned} onPress={() => onChange({ ...draft, patterned: true })} />
+          </Group>
+          {patterned && (
+            <Group title="Colour in the pattern, if one stands out">
+              {ALL_COLOURS.filter((c) => c !== colour).map((c) => (
+                <Choice key={c} label={capital(c)} spoken={`${capital(c)} in the pattern`} dot={SWATCH[c]} on={c === accent} onPress={() => onChange({ ...draft, accent: c === accent ? null : c })} />
+              ))}
+            </Group>
+          )}
           <Group title="How dressy?">
             {DRESSY.map(([value, label]) => <Choice key={value} label={label} on={value === dressiness} onPress={() => onChange({ ...draft, dressiness: value })} />)}
           </Group>
@@ -98,6 +109,7 @@ const styles = StyleSheet.create({
   image: { flex: 1 },
   details: { padding: 20, gap: 22 },
   title: { fontFamily: font.heading, fontSize: 28, lineHeight: 33, color: color.ink },
+  note: { fontFamily: font.text, fontSize: 16, lineHeight: 22, color: color.inkSoft },
   group: { fontFamily: font.button, fontSize: 15, color: '#5F5869' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   areas: { width: '100%', paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: '#DEDBE3' },

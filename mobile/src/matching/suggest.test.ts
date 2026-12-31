@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { Colour, Kind, KINDS, MOODS } from './catalog';
-import { moodsFor, Piece, rankOutfits, suggest } from './suggest';
+import { moodsFor, Piece, rankOutfits, readyOutfit, startMood, suggest } from './suggest';
 
 function piece(kind: Kind, colour: Colour, more: Partial<Piece> = {}): Piece {
   return {
@@ -345,4 +345,74 @@ test('a big closet answers fast enough to feel instant', () => {
   suggest(closet[0], closet);
   suggest(closet[100], closet);
   assert.ok(performance.now() - start < 500);
+});
+
+describe('tests from the build plan', () => {
+  const whiteTee = piece('tshirt', 'white');
+  test('M10: with 50 t-shirts and one pant, the pant comes first, then two other kinds', () => {
+    const tees = Array.from({ length: 50 }, (_, i) => piece('tshirt', 'red', { id: `tee${i}` }));
+    const s = suggest(whiteTee, [whiteTee, ...tees, navyTrousers]);
+    assert.equal(s.owned[0].pieces[1].id, 'navy-trousers');
+    assert.equal(new Set(['trousers', ...s.ideas.map((i) => i.kind)]).size, 3);
+  });
+  test('M13: a white t-shirt goes to the office with trousers, not shorts', () => {
+    assert.deepEqual(partners(whiteTee, [piece('shorts', 'black'), piece('trousers', 'black')], 'office'), [['black-trousers']]);
+  });
+  test('M14: Not for me twice gives three clearly different pants', () => {
+    const colours: Colour[] = ['black', 'navy', 'grey', 'beige', 'brown'];
+    const pants = Array.from({ length: 50 }, (_, i) => piece(i % 2 ? 'jeans' : 'trousers', colours[i % 5], { id: `pant${i}` }));
+    const no: { a: string; b: string; mood: 'casual' }[] = [];
+    const looks = [1, 2, 3].map(() => {
+      const [, pant] = suggest(whiteTee, [whiteTee, ...pants], 'casual', no).owned[0].pieces;
+      no.push({ a: whiteTee.id, b: pant.id, mood: 'casual' });
+      return `${pant.colour} ${pant.kind}`;
+    });
+    assert.equal(new Set(looks).size, 3);
+  });
+  test('M17: a t-shirt is not offered for a wedding', () => {
+    assert.ok(moodsFor(whiteTee).includes('casual'));
+    assert.ok(!moodsFor(whiteTee).includes('wedding'));
+  });
+});
+
+describe('the mood a piece opens with', () => {
+  test('is the one she tagged it for', () => {
+    assert.equal(startMood({ ...whiteShirt, moods: ['casual'] }, [blueJeans, navyTrousers]), 'casual');
+  });
+  test('is one with an outfit, when her tag has none', () => {
+    assert.equal(startMood({ ...whiteShirt, moods: ['formal'] }, [piece('shorts', 'denim')]), 'casual');
+  });
+  test('is still a mood when nothing matches, and none for a piece that is only a record', () => {
+    assert.equal(startMood(whiteShirt, []), 'office');
+    assert.equal(startMood(piece('swimwear', 'black'), []), undefined);
+  });
+});
+
+describe('the ready outfit', () => {
+  const flats = piece('flats', 'black');
+  test('a complete one beats one that still needs footwear', () => {
+    const lehenga = [piece('lehenga_blouse', 'gold'), maroonGhagra]; // needs a dupatta
+    const whole = [piece('saree', 'red'), piece('saree_blouse', 'gold'), piece('juttis', 'gold')];
+    assert.deepEqual(readyOutfit([...lehenga, ...whole], 'festive')!.missing, []);
+  });
+  test('Not for me moves on to the next, until none are left', () => {
+    const closet = [whiteShirt, navyTrousers, blueJeans, flats];
+    const no: { a: string; b: string; mood: 'office' }[] = [];
+    const seen: string[] = [];
+    for (let o = readyOutfit(closet, 'office', no); o; o = readyOutfit(closet, 'office', no)) {
+      const [a, b] = o.pieces;
+      seen.push(b.id);
+      no.push({ a: a.id, b: b.id, mood: 'office' });
+    }
+    assert.deepEqual(seen, ['navy-trousers', 'denim-jeans']);
+  });
+  test('M29: a piece that does not fit is not in it', () => {
+    assert.equal(readyOutfit([whiteShirt, navyTrousers], 'office')!.pieces.length, 2);
+    assert.equal(readyOutfit([{ ...whiteShirt, fitsNow: false }, navyTrousers], 'office'), undefined);
+  });
+  test('without a mood it is built around a favourite', () => {
+    const closet = [whiteShirt, navyTrousers, blueJeans];
+    assert.equal(readyOutfit(closet), undefined);
+    assert.equal(readyOutfit([whiteShirt, navyTrousers, { ...blueJeans, favourite: true }])!.pieces[1].id, 'denim-jeans');
+  });
 });

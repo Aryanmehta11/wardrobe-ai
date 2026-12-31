@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, signIn, test, title } from './backend';
-import { addPieces, button } from './scanner';
+import { addPieces, button, seeAll } from './scanner';
 
 const piece = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const NOT_SAVED = "That isn't saved. Check your internet and try again.";
@@ -8,7 +8,9 @@ const NOT_SAVED = "That isn't saved. Check your internet and try again.";
 test('R3, R4: her clothes by category, with the right counts', async ({ page, backend }) => {
   addPieces(backend, ['kurti', 'mustard'], ['jeans', 'denim'], ['palazzo', 'white'], ['dupatta', 'red'], ['jacket', 'black']);
   await signIn(page);
-  await expect(title(page, 'All 5')).toBeVisible();
+  await seeAll(page);
+  await expect(title(page, 'Tops 1')).toBeVisible();
+  await expect(title(page, 'More 2')).toBeVisible();
   await button(page, 'Bottoms').click();
   await expect(title(page, 'Bottoms 2')).toBeVisible();
   await expect(piece(page, 'White palazzo')).toBeVisible();
@@ -16,39 +18,47 @@ test('R3, R4: her clothes by category, with the right counts', async ({ page, ba
   await button(page, 'More').click();
   await expect(piece(page, 'Red dupatta')).toBeVisible();
   await expect(piece(page, 'Black jacket or layer')).toBeVisible();
+  await piece(page, 'Black jacket or layer').click();
+  await button(page, 'Back').click();
+  await expect(title(page, 'More 2')).toBeVisible(); // the same place in her clothes
   await button(page, 'Footwear').click();
   await expect(page.getByText('Nothing here yet.')).toBeVisible();
+  await button(page, 'Back').click();
+  await expect(title(page, "Rhea's closet")).toBeVisible();
 });
 
 test('V1, V2: a favourite stays one after reopening, and the empty filter says what to do', async ({ page, backend }) => {
   addPieces(backend, ['kurti', 'mustard'], ['jeans', 'denim']);
   await signIn(page);
-  await expect(button(page, 'All')).toBeVisible();
-  expect((await button(page, 'All').boundingBox())!.height).toBeLessThan(60);
   await button(page, 'Favourites').click();
   await expect(page.getByText('Open a piece and tap its heart to keep it here.')).toBeVisible();
-  await button(page, 'All').click();
+  await expect(piece(page, 'Mustard kurti')).toHaveCount(0);
+  await button(page, 'Office').click();
   await piece(page, 'Mustard kurti').click();
   await button(page, 'Favourite').click();
   await expect(page.getByRole('button', { name: 'Favourite', pressed: true })).toBeVisible();
   await page.reload();
   await button(page, 'Favourites').click();
-  await expect(title(page, 'Favourites 1')).toBeVisible();
+  await expect(title(page, 'Your favourite')).toBeVisible();
   await expect(piece(page, 'Mustard kurti')).toBeVisible();
+  await expect(piece(page, 'Denim jeans')).toHaveCount(0);
 });
 
 test('a saved piece can be fixed without touching its photo', async ({ page, backend }) => {
   addPieces(backend, ['kurti', 'mustard', { is_favourite: true }]);
   await signIn(page);
   await piece(page, 'Mustard kurti').click();
+  await button(page, 'Details').click();
   await button(page, 'Fix details').click();
   await button(page, 'Another colour').click();
   await button(page, 'Yellow').click();
   await button(page, 'Heavy').click();
+  await button(page, 'Patterned').click();
+  await button(page, 'Maroon in the pattern').click();
   await button(page, 'Save changes').click();
   await expect(title(page, 'Yellow kurti')).toBeVisible();
   await expect(button(page, 'Fix details')).toBeVisible();
-  expect(backend.items.get('1')).toMatchObject({ main_colour: 'yellow', dressiness: 3, occasions: ['casual'], is_favourite: true });
+  expect(backend.items.get('1')).toMatchObject({ main_colour: 'yellow', pattern: 'patterned', accent_colour: 'maroon', dressiness: 3, occasions: ['casual'], is_favourite: true });
   expect(backend.count('POST', '/rest/v1/items')).toBe(0);
   expect(backend.corrections).toEqual([]);
 });
@@ -57,6 +67,7 @@ test('changes she cancels are not saved', async ({ page, backend }) => {
   addPieces(backend, ['kurti', 'mustard']);
   await signIn(page);
   await piece(page, 'Mustard kurti').click();
+  await button(page, 'Details').click();
   await button(page, 'Fix details').click();
   await button(page, 'Heavy').click();
   await button(page, 'Cancel').click();
@@ -68,11 +79,13 @@ test('B5: a removed piece leaves, and Undo brings it back with its photo and hea
   addPieces(backend, ['kurti', 'mustard', { is_favourite: true }], ['jeans', 'denim']);
   await signIn(page);
   await piece(page, 'Mustard kurti').click();
+  await button(page, 'Details').click();
   await button(page, "I don't have this anymore").click();
   await button(page, 'Keep it').click();
   await button(page, "I don't have this anymore").click();
   await button(page, 'Remove it').click();
-  await expect(title(page, 'All 1')).toBeVisible();
+  await expect(title(page, "Rhea's closet")).toBeVisible();
+  await expect(piece(page, 'Denim jeans')).toBeVisible();
   await expect(piece(page, 'Mustard kurti')).toHaveCount(0);
   await button(page, 'Undo').click();
   await expect(piece(page, 'Mustard kurti')).toBeVisible();
@@ -101,6 +114,10 @@ test('N2, B7: with no connection the closet opens from the phone and changes say
   await button(page, 'Favourite').click();
   await expect(page.getByText(NOT_SAVED).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Favourite', pressed: false })).toBeVisible();
+  await button(page, 'Details').click();
+  await button(page, "Doesn't fit right now").click();
+  await expect(page.getByText(NOT_SAVED).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: "Doesn't fit right now", pressed: false })).toBeVisible();
   await button(page, "I don't have this anymore").click();
   await button(page, 'Remove it').click();
   await expect(page.getByText(NOT_SAVED).filter({ visible: true })).toBeVisible();

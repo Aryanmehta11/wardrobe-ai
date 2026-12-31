@@ -2,12 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, font } from '../look';
 
-type Props = { label: string; on: boolean; onPress: () => void; /** A colour dot before the words. */ dot?: string };
+type Props = { label: string; on: boolean; onPress: () => void; /** A colour dot before the words. */ dot?: string; /** Read out instead of the label, when the same word is offered twice on a screen. */ spoken?: string };
 
 /** One answer she can tap; the chosen one is filled. */
-export default function Choice({ label, on, onPress, dot }: Props) {
+export default function Choice({ label, on, onPress, dot, spoken }: Props) {
   return (
-    <Pressable role="button" aria-pressed={on} accessibilityState={{ selected: on }} onPress={onPress} style={[styles.base, on && styles.on]}>
+    <Pressable role="button" aria-label={spoken} aria-pressed={on} accessibilityState={{ selected: on }} onPress={onPress} style={[styles.base, on && styles.on]}>
       {dot && <View style={[styles.dot, { backgroundColor: dot }]} />}
       <Text style={[styles.label, on && { color: color.white }]}>{label}</Text>
     </Pressable>

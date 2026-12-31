@@ -34,6 +34,9 @@ export function addPieces(backend: Backend, ...pieces: [Kind, Colour, object?][]
     const id = String(backend.items.size + 1);
     const photo_path = `${USER_ID}/${id}.webp`;
     backend.photos.set(photo_path, 1);
-    backend.items.set(id, { id, kind, main_colour, photo_path, dressiness: 1, occasions: ['casual'], is_favourite: false, removed_at: null, ...more });
+    backend.items.set(id, { id, kind, main_colour, photo_path, pattern: 'plain', accent_colour: null, dressiness: 1, occasions: ['casual'], is_favourite: false, fits_now: true, removed_at: null, ...more });
   }
 }
+
+/** My clothes: everything she has, by category. */
+export const seeAll = (page: Page) => button(page, 'See all').click();

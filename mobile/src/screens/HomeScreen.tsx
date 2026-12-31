@@ -1,30 +1,24 @@
-import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CameraIcon, EmptyRail } from '../components/Art';
+import type { Piece } from '../closet';
+import { CameraIcon, EmptyRail, HeartIcon } from '../components/Art';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
-import type { Piece } from '../closet';
-import { color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
-import { KINDS } from '../matching/catalog';
+import NotForMe from '../components/NotForMe';
+import { Panel, whyItWorks } from '../components/Outfit';
+import { Hanging, News, Rail } from '../components/Rail';
+import { capital, color, FAVOURITE_TINT, font, HEADING_MAX_SCALE, MOOD } from '../look';
+import { MOODS, type Mood } from '../matching/catalog';
+import { moodsFor, readyOutfit, type DislikedPair, type Outfit } from '../matching/suggest';
 import { pieceName, type Draft } from '../scan/draft';
-
-const FILTERS: Record<string, (piece: Piece) => boolean> = {
-  All: () => true,
-  Favourites: ({ favourite }) => favourite,
-  Tops: ({ kind }) => KINDS[kind].area === 'upper',
-  Bottoms: ({ kind }) => KINDS[kind].area === 'lower',
-  'Full outfits': ({ kind }) => KINDS[kind].area === 'full',
-  Footwear: ({ kind }) => KINDS[kind].area === 'footwear',
-  More: ({ kind }) => ['dupatta', 'other'].includes(KINDS[kind].area),
-};
 
 type Props = {
   name: string;
   /** null while loading; 'unavailable' when they can't be loaded and this phone has no copy. */
   pieces: Piece[] | null | 'unavailable';
+  disliked: DislikedPair[];
   /** A piece she scanned but hasn't saved. */
   waiting: Draft | null;
   notice: string;
@@ -32,79 +26,66 @@ type Props = {
   removed: Piece | null;
   onScan: () => void;
   onContinue: () => void;
-  onOpen: (id: string) => void;
+  onOpen: (piece: Piece) => void;
+  onSeeAll: () => void;
+  onDislike: (outfit: Outfit) => Promise<boolean>;
   onUndo: () => void;
   onSignOut: () => Promise<void>;
 };
 
-export default function HomeScreen({ name, pieces, waiting, notice, removed, onScan, onContinue, onOpen, onUndo, onSignOut }: Props) {
+export default function HomeScreen({ name, pieces, disliked, waiting, notice, removed, onScan, onContinue, onOpen, onSeeAll, onDislike, onUndo, onSignOut }: Props) {
   const insets = useSafeAreaInsets();
   const [message, setMessage] = useState('');
-  const [filter, setFilter] = useState('All');
-  const shown = Array.isArray(pieces) ? pieces.filter(FILTERS[filter]) : [];
+  const [mood, setMood] = useState<Mood | 'favourites'>('office');
+  const clothes = Array.isArray(pieces) && pieces.length ? pieces : null;
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 12 }]}>
-        <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
-          <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>
-            {name ? `${name}'s closet` : 'Your closet'}
-          </Text>
-          <Button
-            kind="main"
-            label="Scan"
-            icon={<CameraIcon color={color.white} />}
-            onPress={onScan}
-          />
+        <View style={[styles.top, clothes && { backgroundColor: mood === 'favourites' ? FAVOURITE_TINT : MOOD[mood].tint }]}>
+          <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
+            <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>
+              {name ? `${name}'s closet` : 'Your closet'}
+            </Text>
+            <Button kind="main" label="Scan" icon={<CameraIcon color={color.white} />} onPress={onScan} />
+          </View>
+          {clothes ? (
+            <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.moods}>
+                <Pressable
+                  role="button"
+                  aria-label="Favourites"
+                  aria-pressed={mood === 'favourites'}
+                  accessibilityState={{ selected: mood === 'favourites' }}
+                  onPress={() => setMood('favourites')}
+                  style={[styles.heart, mood === 'favourites' && { backgroundColor: color.plum }]}
+                >
+                  <HeartIcon color={mood === 'favourites' ? color.white : color.plum} filled={mood === 'favourites'} />
+                </Pressable>
+                {MOODS.map((m) => <Choice key={m} label={capital(m)} on={m === mood} onPress={() => setMood(m)} />)}
+              </ScrollView>
+              <Ready clothes={clothes} mood={mood} disliked={disliked} onDislike={onDislike} />
+            </>
+          ) : (
+            <View style={{ height: 22 }} />
+          )}
         </View>
-        <View style={styles.rail}>
-          <EmptyRail />
-        </View>
+        {!clothes && <View style={{ marginTop: 32 }}><EmptyRail /></View>}
         {waiting && (
           <View style={styles.waiting}>
             <Text style={styles.text}>{pieceName(waiting) || 'One piece'} is waiting to be saved.</Text>
             <Button kind="main" label="Finish adding it" onPress={onContinue} />
           </View>
         )}
-        <View aria-live="polite" collapsable={false}>
-          {removed && (
-            <View style={styles.waiting}>
-              <Text style={styles.text}>{pieceName(removed)} removed.</Text>
-              <Button kind="quiet" label="Undo" onPress={onUndo} />
-            </View>
-          )}
-          {notice !== '' && Array.isArray(pieces) && (
-            <View style={styles.notice}>
-              <Text style={[styles.text, styles.message]}>{notice}</Text>
-            </View>
-          )}
-        </View>
-        {Array.isArray(pieces) && pieces.length ? (
+        <News notice={Array.isArray(pieces) ? notice : ''} removed={removed} onUndo={onUndo} />
+        {clothes ? (
           <View style={{ flexGrow: 1 }}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.filters}>
-              {Object.keys(FILTERS).map((name) => <Choice key={name} label={name} on={name === filter} onPress={() => setFilter(name)} />)}
-            </ScrollView>
-            <View style={styles.count}>
-              <Text role="heading" style={styles.countText} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{filter} {shown.length}</Text>
+            <View style={styles.mine}>
+              <Text role="heading" style={styles.mineTitle} maxFontSizeMultiplier={HEADING_MAX_SCALE}>My clothes</Text>
+              <Button kind="quiet" label="See all" onPress={onSeeAll} />
             </View>
-            {!shown.length && (
-              <Text style={styles.text}>
-                {filter === 'Favourites' ? 'Open a piece and tap its heart to keep it here.' : 'Nothing here yet.'}
-              </Text>
-            )}
-            <View style={styles.pieces}>
-              {shown.map((piece) => (
-                <Pressable key={piece.id} role="button" aria-label={pieceName(piece)} onPress={() => onOpen(piece.id)} style={styles.piece}>
-                  {piece.photoPath ? (
-                    <Image source={{ uri: piece.photo ?? undefined, cacheKey: piece.photoPath }} style={styles.photo} contentFit="contain" />
-                  ) : (
-                    <View style={[styles.photo, styles.noPhoto, { backgroundColor: SWATCH[piece.colour] }]} />
-                  )}
-                  <Text style={styles.pieceName}>{pieceName(piece)}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <MoodRail clothes={clothes} mood={mood} onOpen={onOpen} />
           </View>
         ) : (
           <View style={styles.empty}>
@@ -132,35 +113,68 @@ export default function HomeScreen({ name, pieces, waiting, notice, removed, onS
   );
 }
 
+type ReadyProps = { clothes: Piece[]; mood: Mood | 'favourites'; disliked: DislikedPair[]; onDislike: (outfit: Outfit) => Promise<boolean> };
+
+/** One outfit from her own clothes, or what to do when there is none. */
+function Ready({ clothes, mood, disliked, onDislike }: ReadyProps) {
+  const outfit = useMemo(() => readyOutfit(clothes, mood === 'favourites' ? undefined : mood, disliked), [clothes, mood, disliked]);
+  if (outfit) {
+    return (
+      <Panel title={mood === 'favourites' ? 'Your favourite' : MOOD[mood].ready} text={whyItWorks(outfit)} pieces={outfit.pieces}>
+        <NotForMe outfit={outfit} onDislike={onDislike} />
+      </Panel>
+    );
+  }
+  if (mood === 'favourites') {
+    return clothes.some(({ favourite }) => favourite)
+      ? <Panel title="Your favourites" text="Nothing in your closet makes an outfit with them yet. Scan more clothes to go with them." pieces={[]} />
+      : <Panel title="No favourites yet" text="Open a piece and tap its heart to keep it here." pieces={[]} />;
+  }
+  const saidNo = disliked.some((pair) => pair.mood === mood);
+  return (
+    <Panel
+      title={saidNo ? `No more ${mood} outfits yet` : `No ${mood} outfit yet`}
+      text={`${MOOD[mood].scan} You can also open a piece you have and choose ${capital(mood)} in its details.`}
+      pieces={[]}
+    />
+  );
+}
+
+/** The clothes that suit the mood, newest first. */
+function MoodRail({ clothes, mood, onOpen }: { clothes: Piece[]; mood: Mood | 'favourites'; onOpen: (piece: Piece) => void }) {
+  const shown = useMemo(
+    () => clothes.filter((p) => (mood === 'favourites' ? p.favourite : p.fitsNow && moodsFor(p).includes(mood))),
+    [clothes, mood],
+  );
+  if (!shown.length) return <EmptyRail />;
+  return (
+    <Rail>
+      <FlatList
+        key={mood} // a new mood starts from its first piece
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        data={shown}
+        keyExtractor={({ id }) => id}
+        renderItem={({ item }) => <Hanging piece={item} width={104} onOpen={onOpen} />}
+        initialNumToRender={6}
+      />
+    </Rail>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.white },
   content: { flexGrow: 1 },
-  header: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingBottom: 22,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    backgroundColor: color.tint,
-  },
+  top: { overflow: 'hidden', borderBottomLeftRadius: 28, borderBottomRightRadius: 28, backgroundColor: color.tint },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 20 },
   title: { flexShrink: 1, maxWidth: '100%', fontFamily: font.heading, fontSize: 32, lineHeight: 36, letterSpacing: -0.64, color: color.ink },
-  rail: { marginTop: 32 },
+  moods: { gap: 6, paddingHorizontal: 20, paddingVertical: 12 },
+  heart: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.white },
+  mine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 20, paddingRight: 4, paddingTop: 8 },
+  mineTitle: { fontFamily: font.heading, fontSize: 20, lineHeight: 26, color: color.ink },
   empty: { flexGrow: 1, alignItems: 'center', paddingHorizontal: 24, paddingVertical: 24, gap: 8 },
   emptyTitle: { textAlign: 'center', fontFamily: font.heading, fontSize: 24, lineHeight: 30, color: color.ink },
   text: { textAlign: 'center', fontFamily: font.text, fontSize: 17, lineHeight: 24, color: color.inkSoft },
   waiting: { margin: 20, marginBottom: 0, padding: 16, gap: 12, borderRadius: 20, backgroundColor: '#F6EFF4' },
-  pieces: { flexGrow: 1, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start', padding: 10 },
-  filters: { gap: 6, paddingHorizontal: 20, paddingTop: 16 },
-  count: { paddingHorizontal: 20, paddingTop: 16 },
-  countText: { fontFamily: font.heading, fontSize: 20, lineHeight: 26, color: color.ink },
-  notice: { paddingHorizontal: 20, paddingTop: 16 },
-  piece: { width: '50%', padding: 10, gap: 8 },
-  photo: { height: 180 },
-  noPhoto: { borderRadius: 20, borderWidth: 1, borderColor: '#DEDBE3' },
-  pieceName: { textAlign: 'center', fontFamily: font.button, fontSize: 15, color: color.ink },
   message: { fontFamily: font.button, color: color.plumDark },
 });

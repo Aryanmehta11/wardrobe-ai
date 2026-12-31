@@ -187,6 +187,26 @@ function reasonFor(a: Piece, b: Piece, mood: Mood): string {
   return mood === 'fusion' ? `Indo-Western: ${label(a)} with ${label(b)}. ${reason}.` : `${reason}.`;
 }
 
+/** The mood to open a piece with: one she tagged it for if she can, and one she has an outfit for. */
+export function startMood(piece: Piece, closet: Piece[], disliked: DislikedPair[] = []): Mood | undefined {
+  const all = moodsFor(piece);
+  const moods = [...all.filter((m) => piece.moods.includes(m)), ...all.filter((m) => !piece.moods.includes(m))];
+  return moods.find((m) => rankOutfits(piece, closet, m, disliked).length) ?? moods[0];
+}
+
+const ENOUGH = 5; // comparing every top in a big closet takes a phone seconds
+
+/** One outfit to wear now. Without a mood, one built around a favourite. */
+export function readyOutfit(closet: Piece[], mood?: Mood, disliked: DislikedPair[] = []): Outfit | undefined {
+  const starts = closet.filter((p) => p.fitsNow && (mood ? ['upper', 'full'].includes(area(p)) : p.favourite));
+  const found: Outfit[] = [];
+  for (const p of starts) {
+    found.push(...rankOutfits(p, closet, mood, disliked).slice(0, 1));
+    if (found.filter((o) => !o.missing.length).length === ENOUGH) break;
+  }
+  return found.sort((x, y) => x.missing.length - y.missing.length || y.score - x.score)[0];
+}
+
 /** Three options: her best owned outfit first, then ideas to buy in the same mood. */
 export function suggest(piece: Piece, closet: Piece[], mood?: Mood, disliked: DislikedPair[] = []): Suggestions {
   const owned = rankOutfits(piece, closet, mood, disliked).slice(0, 1);

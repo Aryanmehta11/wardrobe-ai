@@ -1,7 +1,9 @@
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
-import { deleteOldRemovals, listPieces, savePiece, updatePiece, type Piece } from './closet';
+import { canMatch, deleteOldRemovals, fixPiece, listDisliked, listPieces, saveDisliked, savePiece, updatePiece, type Piece } from './closet';
+import { NOT_SAVED } from './look';
+import type { DislikedPair, Outfit } from './matching/suggest';
 import { startDraft, type Draft } from './scan/draft';
 import type { Scan } from './scan/result';
 import { loadScanner, scan } from './scan/scanner';
@@ -9,11 +11,13 @@ import { phone } from './supabase';
 
 export type Step =
   | { at: 'closet' }
+  | { at: 'clothes' }
   | { at: 'camera' }
   | { at: 'scanning' }
   | { at: 'problem'; why: NonNullable<Scan['problem']> | 'failed' }
   | { at: 'check' }
-  | { at: 'saved'; piece: Draft }
+  | { at: 'saved'; piece: Piece }
+  | { at: 'goes with'; id: string }
   | { at: 'piece'; id: string }
   | { at: 'fix'; id: string };
 
@@ -22,8 +26,13 @@ export function useCloset(userId: string) {
   // Named after her, because someone else may sign in on this phone when her session ends.
   const DRAFT_KEY = `draft-${userId}`;
   const PIECES_KEY = `closet-${userId}`;
+  const DISLIKED_KEY = `disliked-${userId}`;
   const [pieces, setPieces] = useState<Piece[] | null | 'unavailable'>(null);
+  /** Outfits she said "Not for me" to. */
+  const [disliked, setDisliked] = useState<DislikedPair[]>([]);
   const [step, setStep] = useState<Step>({ at: 'closet' });
+  /** Which list of clothes she came from, and goes back to. */
+  const [list, setList] = useState<'closet' | 'clothes'>('closet');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState<'idle' | 'busy' | 'failed'>('idle');
 
@@ -48,9 +57,23 @@ export function useCloset(userId: string) {
     void (next ? phone.setItem(DRAFT_KEY, JSON.stringify(next)) : phone.removeItem(DRAFT_KEY)).catch(() => {});
   }, [DRAFT_KEY]);
 
+  /** Only ever adds: the phone's copy, the server's list and a fresh "Not for me" can arrive in any order. */
+  const addDisliked = useCallback((more: DislikedPair[]) => {
+    setDisliked((known) => [...known, ...more.filter((n) => !known.some((k) => k.mood === n.mood && k.a === n.a && k.b === n.b))]);
+  }, []);
+  useEffect(() => {
+    phone.getItem(DISLIKED_KEY).then((copy) => copy && addDisliked(JSON.parse(copy))).catch(() => {});
+    // Her clothes still open when this list can't be read.
+    listDisliked().then(addDisliked).catch(() => {});
+  }, [addDisliked, DISLIKED_KEY]);
+  useEffect(() => {
+    if (disliked.length) phone.setItem(DISLIKED_KEY, JSON.stringify(disliked)).catch(() => {});
+  }, [disliked, DISLIKED_KEY]);
+
   useEffect(() => {
     phone.getItem(PIECES_KEY)
-      .then((copy) => copy && setPieces(JSON.parse(copy)))
+      // A copy kept by an older version of the app has no pattern or fit yet.
+      .then((copy) => copy && setPieces(JSON.parse(copy).map((p: Piece) => ({ ...p, accents: p.accents ?? [], patterned: p.patterned ?? false, fitsNow: p.fitsNow ?? true }))))
       .catch(() => {})
       .then(reload)
       .then(deleteOldRemovals)
@@ -58,7 +81,7 @@ export function useCloset(userId: string) {
     // A piece she was still checking when the app closed, or when she had to sign in again.
     phone.getItem(DRAFT_KEY).then((saved) => {
       if (!saved) return;
-      setDraft(JSON.parse(saved));
+      setDraft({ patterned: false, accent: null, ...JSON.parse(saved) });
       setStep({ at: 'check' });
     }).catch(() => {});
   }, [reload, DRAFT_KEY, PIECES_KEY]);
@@ -87,14 +110,17 @@ export function useCloset(userId: string) {
   const save = useCallback(async () => {
     if (!draft || saving === 'busy') return;
     setSaving('busy');
+    let piece: Piece;
     try {
-      await savePiece(userId, draft);
+      piece = await savePiece(userId, draft);
     } catch {
       setSaving('failed');
       return;
     }
     setSaving('idle');
-    setStep({ at: 'saved', piece: draft });
+    // Shown at once, so she can open its outfit before the whole closet has loaded again.
+    setPieces((shown) => (Array.isArray(shown) ? [piece, ...shown.filter(({ id }) => id !== piece.id)] : shown));
+    setStep({ at: 'saved', piece });
     keep(null);
     void reload();
   }, [draft, saving, userId, keep, reload]);
@@ -104,33 +130,64 @@ export function useCloset(userId: string) {
     try {
       await updatePiece(id, changes);
     } catch {
-      setNotice("That isn't saved. Check your internet and try again.");
+      setNotice(NOT_SAVED);
       return false;
     }
     await reload();
     return true;
   }, [reload]);
 
-  const open = useCallback((id: string) => {
+  /** Says no to the two main pieces of an outfit together, in that mood only. True once it is saved. */
+  const dislike = useCallback(async ({ mood, pieces: [a, b] }: Outfit) => {
+    const pair = { a: a.id, b: b.id, mood };
+    try {
+      await saveDisliked(pair);
+    } catch {
+      return false;
+    }
+    addDisliked([pair]);
+    return true;
+  }, [addDisliked]);
+
+  const showDetails = useCallback((id: string) => {
     setRemoved(null);
     setNotice('');
     setStep({ at: 'piece', id });
   }, []);
+  /** What goes with a piece, or its details when nothing can. */
+  const open = useCallback((piece: Piece) => {
+    showDetails(piece.id);
+    if (canMatch(piece)) setStep({ at: 'goes with', id: piece.id });
+  }, [showDetails]);
   const fix = useCallback((id: string) => {
     setSaving('idle');
     setStep({ at: 'fix', id });
   }, []);
-  const saveFix = useCallback(async (id: string, { kind, colour, dressiness, moods }: Draft) => {
+  const saveFix = useCallback(async (piece: Piece, changed: Draft) => {
     setSaving('busy');
-    const saved = await update(id, { kind: kind!, main_colour: colour!, dressiness, occasions: moods });
-    setSaving(saved ? 'idle' : 'failed');
-    if (saved) open(id);
-  }, [update, open]);
+    try {
+      await fixPiece(piece, changed);
+    } catch {
+      setSaving('failed');
+      return;
+    }
+    await reload();
+    setSaving('idle');
+    showDetails(piece.id);
+  }, [reload, showDetails]);
+  /** Back to the clothes she came from. A piece she was checking waits on Home. */
+  const leave = useCallback(() => setStep({ at: list }), [list]);
+  const showList = useCallback((next: 'closet' | 'clothes') => {
+    setList(next);
+    setStep({ at: next });
+  }, []);
+  const seeAll = useCallback(() => showList('clothes'), [showList]);
+  const goHome = useCallback(() => showList('closet'), [showList]);
   const remove = useCallback(async (piece: Piece) => {
     if (!(await update(piece.id, { removed_at: new Date().toISOString() }))) return;
     setRemoved(piece);
-    setStep({ at: 'closet' });
-  }, [update]);
+    leave();
+  }, [update, leave]);
   const undoRemove = useCallback(async () => {
     if (removed && (await update(removed.id, { removed_at: null }))) setRemoved(null);
   }, [removed, update]);
@@ -140,23 +197,29 @@ export function useCloset(userId: string) {
     keep(null);
     openCamera();
   }, [keep, openCamera]);
-  /** Back to the closet. A piece she was checking waits there. */
-  const leave = useCallback(() => setStep({ at: 'closet' }), []);
   const check = useCallback(() => setStep({ at: 'check' }), []);
+  /** One screen back from a piece's details. */
+  const leaveDetails = useCallback((id: string) => {
+    const piece = Array.isArray(pieces) ? pieces.find((p) => p.id === id) : undefined;
+    if (piece && canMatch(piece)) open(piece);
+    else leave();
+  }, [pieces, open, leave]);
 
   useEffect(() => {
     if (step.at === 'closet') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (step.at === 'problem') retake();
-      else if (step.at === 'fix' && saving !== 'busy') open(step.id);
+      else if (step.at === 'clothes') goHome();
+      else if (step.at === 'piece') leaveDetails(step.id);
+      else if (step.at === 'fix' && saving !== 'busy') showDetails(step.id);
       else if (step.at !== 'scanning' && saving !== 'busy') leave();
       return true;
     });
     return () => back.remove();
-  }, [step, saving, retake, open, leave]);
+  }, [step, saving, retake, goHome, leaveDetails, showDetails, leave]);
 
   return {
-    pieces, step, draft, saving, notice, removed,
-    openCamera, read, change: keep, check, save, retake, leave, open, update, fix, saveFix, remove, undoRemove,
+    pieces, disliked, step, list, draft, saving, notice, removed,
+    openCamera, read, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, update, fix, saveFix, remove, undoRemove,
   };
 }

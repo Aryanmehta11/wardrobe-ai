@@ -8,16 +8,16 @@ test('a clear photo is saved in one tap and hangs in her closet', async ({ page,
   await scan(page);
   await expect(title(page, 'Mustard kurti')).toBeVisible();
   await button(page, 'Save to my closet').click();
-  await expect(title(page, "It's in your closet")).toBeVisible();
+  await expect(page.getByText(/ is saved\./)).toBeVisible();
 
   const [item] = backend.items.values();
-  expect(item).toMatchObject({ kind: 'kurti', main_colour: 'mustard', dressiness: 1, occasions: ['office', 'casual', 'festive', 'fusion'] });
+  expect(item).toMatchObject({ kind: 'kurti', main_colour: 'mustard', pattern: 'plain', accent_colour: null, dressiness: 1, occasions: ['office', 'casual', 'festive', 'fusion'] });
   expect(item.photo_path).toBe(`${USER_ID}/${item.id}.webp`);
   expect(backend.photos.get(item.photo_path)).toBe(PICTURE.length); // the cut-out itself, whole
   expect(backend.corrections).toEqual([]);
 
   await button(page, 'Done').click();
-  await expect(page.getByText('Mustard kurti')).toBeVisible();
+  await expect(button(page, 'Mustard kurti')).toBeVisible();
   await expect(title(page, 'Your closet is empty')).toHaveCount(0);
 });
 
@@ -32,7 +32,7 @@ test('B4, F1, F2: a wrong guess can be fixed, and both answers are recorded', as
   await expect(title(page, 'Yellow saree')).toBeVisible();
   await button(page, 'Heavy').click();
   await button(page, 'Save to my closet').click();
-  await expect(title(page, "It's in your closet")).toBeVisible();
+  await expect(page.getByText(/ is saved\./)).toBeVisible();
   expect([...backend.items.values()][0]).toMatchObject({ kind: 'saree', main_colour: 'yellow', dressiness: 3 });
   await expect.poll(() => backend.corrections.map(({ field, guessed, chosen }) => [field, guessed, chosen])).toEqual([
     ['kind', 'kurti', 'saree'],
@@ -49,7 +49,7 @@ for (const failure of ['photo', 'item', 'answer lost'] as const) {
     await button(page, 'Save to my closet').click();
     await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
     await button(page, 'Save to my closet').click();
-    await expect(title(page, "It's in your closet")).toBeVisible();
+    await expect(page.getByText(/ is saved\./)).toBeVisible();
     expect(backend.items.size).toBe(1);
     expect(backend.photos.size).toBe(1);
   });
@@ -68,7 +68,7 @@ for (const [problem, words] of [['dark', "It's too dark to see the colour"], ['n
     await button(page, 'Palazzo').click();
     await button(page, 'Maroon').click();
     await button(page, 'Save to my closet').click();
-    await expect(title(page, "It's in your closet")).toBeVisible();
+    await expect(page.getByText(/ is saved\./)).toBeVisible();
     expect([...backend.items.values()][0]).toMatchObject({ kind: 'palazzo', main_colour: 'maroon' });
     expect(backend.corrections).toEqual([]);
   });
@@ -83,7 +83,7 @@ test('S15: when the scanner breaks she can still add the piece', async ({ page, 
   await button(page, 'Shirt').click();
   await button(page, 'White').click();
   await button(page, 'Save to my closet').click();
-  await expect(title(page, "It's in your closet")).toBeVisible();
+  await expect(page.getByText(/ is saved\./)).toBeVisible();
   expect([...backend.items.values()][0].photo_path).toBeNull();
 });
 
@@ -124,7 +124,7 @@ test('someone else signing in on this phone sees none of her clothes', async ({ 
   await scannerSees(page, KURTI);
   addPieces(backend, ['saree', 'red']);
   await signIn(page);
-  await expect(page.getByText('Red saree')).toBeVisible();
+  await expect(button(page, 'Red saree')).toBeVisible();
   await scan(page);
   await expect(title(page, 'Mustard kurti')).toBeVisible();
   backend.refresh = 'rejected';
@@ -135,6 +135,7 @@ test('someone else signing in on this phone sees none of her clothes', async ({ 
   await googleButton(page).click();
   await expect(title(page, "Your clothes can't be loaded right now")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/kurti|saree/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /kurti|saree/i })).toHaveCount(0);
 });
 
 test('A8: signing out leaves no clothes on the phone', async ({ page }) => {
@@ -143,7 +144,7 @@ test('A8: signing out leaves no clothes on the phone', async ({ page }) => {
   await scan(page);
   await button(page, 'Save to my closet').click();
   await button(page, 'Done').click();
-  await expect(page.getByText('Mustard kurti')).toBeVisible();
+  await expect(button(page, 'Mustard kurti')).toBeVisible();
   await button(page, 'Sign out').click();
   await expect(googleButton(page)).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
@@ -152,10 +153,10 @@ test('A8: signing out leaves no clothes on the phone', async ({ page }) => {
 test('her clothes still show with no internet, and an unknown closet is never called empty', async ({ page, backend }) => {
   addPieces(backend, ['saree', 'red']);
   await signIn(page);
-  await expect(page.getByText('Red saree')).toBeVisible();
+  await expect(button(page, 'Red saree')).toBeVisible();
   backend.offline = true;
   await page.reload();
-  await expect(page.getByText('Red saree')).toBeVisible();
+  await expect(button(page, 'Red saree')).toBeVisible();
   await page.evaluate((key) => localStorage.removeItem(key), `closet-${USER_ID}`);
   await page.reload();
   await expect(title(page, "Your clothes can't be loaded right now")).toBeVisible({ timeout: 15_000 });
