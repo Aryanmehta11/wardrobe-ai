@@ -46,3 +46,6 @@ yarn-error.*
 # browser test output
 test-results/
 playwright-report/
+
+# scanning models, fetched by "npm run models"
+assets/models/

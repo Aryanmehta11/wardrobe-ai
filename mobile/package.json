@@ -8,10 +8,14 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-navigation/native": "^7.3.8",
     "@react-navigation/native-stack": "^7.17.10",
+    "@shopify/react-native-skia": "2.6.2",
     "@supabase/supabase-js": "^2.121.0",
     "expo": "~57.0.34",
+    "expo-asset": "~57.0.22",
+    "expo-build-properties": "~57.0.24",
     "expo-camera": "~57.0.6",
     "expo-crypto": "~57.0.4",
+    "expo-dev-client": "~57.0.22",
     "expo-file-system": "~57.0.0",
     "expo-font": "~57.0.4",
     "expo-image-manipulator": "~57.0.23",
@@ -19,13 +23,15 @@
     "expo-sqlite": "~57.0.7",
     "expo-status-bar": "~57.0.1",
     "expo-web-browser": "~57.0.3",
+    "onnxruntime-react-native": "1.24.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
-    "react-native-web": "^0.21.2"
+    "react-native-web": "^0.21.2",
+    "patch-package": "^8.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -38,8 +44,11 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "tsc -p tsconfig.test.json && node --test \".test-build/**/*.test.js\"",
-    "typecheck": "tsc --noEmit",
-    "test:e2e": "expo export -p web && playwright test"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
+    "test:e2e": "expo export -p web && playwright test",
+    "postinstall": "patch-package",
+    "models": "node scripts/get-models.js",
+    "eas-build-post-install": "npm run models"
   },
   "private": true
 }

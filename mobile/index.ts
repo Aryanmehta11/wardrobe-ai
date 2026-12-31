@@ -1,8 +1,4 @@
 import { registerRootComponent } from 'expo';
 
-import App from './App';
-
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
-registerRootComponent(App);
+// EXPO_PUBLIC_BENCH is set only while testing the scanner; a normal build leaves the bench out.
+registerRootComponent(process.env.EXPO_PUBLIC_BENCH ? require('./src/dev/Bench').default : require('./App').default);
