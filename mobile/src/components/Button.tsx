@@ -5,8 +5,8 @@ import { color, font } from '../look';
 type Props = {
   label: string;
   onPress: () => void;
-  /** main: plum. onPlum: white, for plum and dark screens. onDark: an outline, for dark screens. outline: for pale colours. quiet: words only. */
-  kind: 'main' | 'onPlum' | 'onDark' | 'outline' | 'quiet';
+  /** main: plum. onPlum: white, for plum and dark screens. onDark: an outline, for dark screens. outline and white: for pale colours. quiet: words only. */
+  kind: 'main' | 'onPlum' | 'onDark' | 'outline' | 'white' | 'quiet';
   icon?: React.ReactNode;
   busy?: boolean;
 };
@@ -33,6 +33,7 @@ const styles = StyleSheet.create({
   onPlum: { minHeight: 56, borderRadius: 14, backgroundColor: color.white },
   onDark: { minHeight: 56, borderRadius: 14, borderWidth: 1.5, borderColor: '#8D8498' },
   outline: { alignSelf: 'flex-start', borderRadius: 24, borderWidth: 1.5, borderColor: color.inkSoft },
+  white: { alignSelf: 'flex-start', borderRadius: 24, backgroundColor: color.white },
   quiet: { alignSelf: 'center', borderRadius: 24 },
   pressed: { opacity: 0.8 },
   label: { flexShrink: 1, textAlign: 'center', fontFamily: font.button, fontSize: 16 },

@@ -32,8 +32,10 @@ export class Backend {
   photos = new Map<string, number>();
   corrections: any[] = [];
   disliked: { item_a: string; item_b: string; occasion: string }[] = [];
+  /** Saved outfits, oldest first, with their pieces and the days worn. */
+  outfits = new Map<string, { id: string; name: string | null; occasion: string; made_by: string; is_favourite: boolean; items: { item_id: string; slot: string }[]; worn: string[] }>();
   /** The first saves that fail, and where. */
-  failSaves: ('photo' | 'item' | 'answer lost' | 'dislike')[] = [];
+  failSaves: ('photo' | 'item' | 'answer lost' | 'dislike' | 'outfit' | 'outfit answer lost' | 'worn' | 'outfit change')[] = [];
   calls: Call[] = [];
   unexpected: string[] = [];
   /** The clock the fake tokens are issued against, in ms. */
@@ -93,7 +95,10 @@ export class Backend {
         return route.fulfill({ status: 204, headers });
       }
       case 'DELETE /rest/v1/items':
-        for (const id of call.query.get('id')!.replace(/^in\.\(|\)$/g, '').split(',')) this.items.delete(id);
+        for (const id of call.query.get('id')!.replace(/^in\.\(|\)$/g, '').split(',')) {
+          this.items.delete(id);
+          for (const o of this.outfits.values()) if (o.items.some(({ item_id }) => item_id === id)) this.outfits.delete(o.id);
+        }
         return route.fulfill({ status: 204, headers });
       case 'DELETE /storage/v1/object/clothes':
         for (const path of call.body.prefixes) this.photos.delete(path);
@@ -108,7 +113,38 @@ export class Backend {
       case 'POST /rest/v1/disliked_pairs': {
         if (this.failSaves[0] === 'dislike') return this.failSaves.shift(), route.abort('internetdisconnected');
         if (call.body.item_a >= call.body.item_b) return json(400, { message: 'item_a must come before item_b' });
-        this.disliked.push(call.body);
+        if (!this.disliked.some((d) => JSON.stringify(d) === JSON.stringify(call.body))) this.disliked.push(call.body);
+        return route.fulfill({ status: 201, headers });
+      }
+      case 'GET /rest/v1/outfits':
+        // The database gives an outfit's pieces and days in no fixed order.
+        return json(200, [...this.outfits.values()].reverse().map(({ items, worn, ...o }) => ({ ...o, outfit_items: [...items].reverse(), worn_log: worn.map((worn_on) => ({ worn_on })) })));
+      case 'POST /rest/v1/rpc/save_outfit': {
+        const failure = ['outfit', 'outfit answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
+        if (failure === 'outfit') return route.abort('internetdisconnected');
+        const { p_id: id, p_name: name, p_occasion: occasion, p_made_by: made_by, p_items: items } = call.body;
+        const slots = items.map(({ slot }: { slot: string }) => slot);
+        const known = ['full', 'upper', 'lower', 'dupatta', 'footwear'];
+        if (!slots.length || new Set(slots).size < slots.length || slots.some((s: string) => !known.includes(s)) || items.some((i: any) => !this.items.has(i.item_id)))
+          return json(400, { message: 'refused' });
+        this.outfits.set(id, { is_favourite: false, worn: [], ...this.outfits.get(id), id, name, occasion, made_by, items });
+        return failure ? route.abort('internetdisconnected') : route.fulfill({ status: 204, headers });
+      }
+      case 'PATCH /rest/v1/outfits': {
+        if (this.failSaves[0] === 'outfit change') return this.failSaves.shift(), route.abort('internetdisconnected');
+        for (const id of call.query.get('id')!.replace(/^in\.\(|\)$/g, '').split(',')) Object.assign(this.outfits.get(id.replaceAll('"', ''))!, call.body);
+        return route.fulfill({ status: 204, headers });
+      }
+      case 'DELETE /rest/v1/outfits':
+        if (this.failSaves[0] === 'outfit change') return this.failSaves.shift(), route.abort('internetdisconnected');
+        this.outfits.delete(call.query.get('id')!.replace('eq.', ''));
+        return route.fulfill({ status: 204, headers });
+      case 'POST /rest/v1/worn_log': {
+        if (this.failSaves[0] === 'worn') return this.failSaves.shift(), route.abort('internetdisconnected');
+        const outfit = this.outfits.get(call.body.outfit_id);
+        if (!outfit) return json(409, { message: 'no such outfit' });
+        if (outfit.worn.includes(call.body.worn_on) && !request.headers().prefer?.includes('ignore-duplicates')) return json(409, { message: 'already there' });
+        outfit.worn = [...new Set([...outfit.worn, call.body.worn_on])];
         return route.fulfill({ status: 201, headers });
       }
       case 'POST /rest/v1/scan_corrections':
@@ -179,9 +215,9 @@ export async function signIn(page: Page, heading = "Rhea's closet") {
   await expect(title(page, heading)).toBeVisible();
 }
 
-/** Moves the phone's clock past the life of the access token (one hour). */
-export async function hoursLater(context: BrowserContext, backend: Backend) {
-  const jump = 2 * 60 * 60 * 1000;
+/** Moves the phone's clock forward, past the life of the access token (one hour). */
+export async function hoursLater(context: BrowserContext, backend: Backend, hours = 2) {
+  const jump = hours * 60 * 60 * 1000;
   backend.now = () => Date.now() + jump;
   await context.clock.install({ time: backend.now() });
 }

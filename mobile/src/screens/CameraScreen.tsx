@@ -8,9 +8,9 @@ import { CloseIcon } from '../components/Art';
 import Button from '../components/Button';
 import { color, font, HEADING_MAX_SCALE } from '../look';
 
-type Props = { scanning: boolean; onPhoto: (uri: string) => void; onClose: () => void };
+type Props = { title: string; scanning: boolean; onPhoto: (uri: string) => void; onClose: () => void };
 
-export default function CameraScreen({ scanning, onPhoto, onClose }: Props) {
+export default function CameraScreen({ title, scanning, onPhoto, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [permission, askPermission] = useCameraPermissions();
@@ -40,7 +40,7 @@ export default function CameraScreen({ scanning, onPhoto, onClose }: Props) {
         <Pressable role="button" aria-label="Close" disabled={scanning} onPress={onClose} style={styles.close}>
           <CloseIcon color={color.white} />
         </Pressable>
-        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>Add clothes</Text>
+        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>
         <View style={{ width: 48 }} />
       </View>
       <View style={styles.view}>

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { Scan } from '../src/scan/result';
 import { expect, googleButton, hoursLater, signIn, test, title } from './backend';
-import { addPieces, button, choosePhoto, KURTI, scan, seeAll } from './scanner';
+import { addOutfit, addPieces, button, choosePhoto, KURTI, scan, seeAll, tab } from './scanner';
 
 declare global {
   interface Window {
@@ -51,7 +51,7 @@ async function expectTidy(page: Page) {
     return found;
   });
   expect(problems).toEqual([]);
-  for (const button of [...(await page.getByRole('button').all()), ...(await page.getByRole('link').all())]) {
+  for (const button of [...(await page.getByRole('button').all()), ...(await page.getByRole('link').all()), ...(await page.getByRole('tab').all())]) {
     await button.scrollIntoViewIfNeeded();
     await expect(button).toBeInViewport({ ratio: 0.99 });
     const box = (await button.boundingBox())!;
@@ -84,6 +84,10 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       backend.displayName = 'Priyadarshini Venkataraman';
       await signIn(page, "Priyadarshini's closet");
       await check('home-empty');
+      await tab(page, 'Outfits').click();
+      await expect(title(page, 'No outfits yet')).toBeVisible();
+      await check('outfits-empty');
+      await tab(page, 'Closet').click();
       await scan(page);
       await expect(page.getByText('Looking at your photo…')).toBeVisible();
       await check('scanning');
@@ -117,6 +121,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await button(page, 'White shirt').click();
       await expect(title(page, 'With your navy trousers')).toBeVisible();
       await check('goes-with');
+      await button(page, 'Save').click();
+      await expect(page.getByText('Saved in Outfits.')).toBeVisible();
+      await button(page, 'Wear it today').click();
+      await expect(page.getByText('Wearing it today')).toBeVisible();
+      await check('goes-with-wearing');
+      await button(page, 'Swap pieces').click();
+      await expect(title(page, 'Swap pieces')).toBeVisible();
+      await check('swap');
+      await button(page, 'Back').click();
       backend.failSaves = ['dislike'];
       await button(page, 'Not for me').click();
       await expect(page.getByText("That isn't saved.").filter({ visible: true })).toBeVisible();
@@ -139,6 +152,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await button(page, 'Mustard ghagra or lehenga skirt').click();
       await button(page, 'Details').click();
       await check('piece');
+      await button(page, 'Take a new photo').click();
+      await check('new-photo-camera');
+      await choosePhoto(page);
+      await expect(title(page, 'Use this photo?')).toBeVisible();
+      await check('new-photo');
+      await button(page, 'Keep the old photo').click();
       await button(page, "I don't have this anymore").click();
       await check('piece-remove');
       await button(page, 'Keep it').click();
@@ -151,8 +170,31 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await check('my-clothes-removed');
       await button(page, 'Back').click();
       await check('home-removed');
-      // Only the words, not the whole bottom strip, may sign her out.
-      expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.width).toBeLessThan(viewport.width * 0.6);
+
+      // A long name with a day last year, an outfit with no name, and a saree.
+      const [ghagra, shirt, trousers, flats, saree] = [...backend.items.keys()];
+      addOutfit(backend, 'a', { upper: shirt, lower: trousers, footwear: flats }, { name: 'Monday meeting with the whole team', worn: ['2025-11-08'], is_favourite: true });
+      addOutfit(backend, 'b', { upper: shirt, lower: ghagra, footwear: flats }, { occasion: 'fusion', made_by: 'her' });
+      addOutfit(backend, 'c', { full: saree, footwear: flats }, { occasion: 'festive' });
+      backend.items.get(ghagra).removed_at = null;
+      await page.reload();
+      await expect(title(page, 'Ready for the office')).toBeVisible();
+      await tab(page, 'Outfits').click();
+      await expect(page.getByText('Monday meeting with the whole team')).toBeVisible();
+      await check('outfits');
+      await page.getByRole('button', { name: /^Monday meeting.*Nov 2025$/ }).click();
+      await check('outfit');
+      await button(page, 'Delete this outfit').click();
+      await page.getByLabel('Name').fill('Monday');
+      backend.failSaves = ['outfit'];
+      await button(page, 'Save changes').click();
+      await expect(page.getByText("That isn't saved.")).toBeVisible();
+      await page.getByLabel('Name').scrollIntoViewIfNeeded();
+      await check('outfit-delete');
+      await button(page, 'Back').click();
+      await tab(page, 'You').click();
+      await expect(title(page, 'Priyadarshini')).toBeVisible();
+      await check('profile');
 
       backend.refresh = 'rejected';
       await hoursLater(context, backend);

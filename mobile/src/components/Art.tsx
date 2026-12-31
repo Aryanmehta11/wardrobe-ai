@@ -164,10 +164,16 @@ const ICONS = {
   pencil: 'M4 20l1-4L16 5l3 3L8 19Z',
   hanger: 'M12 9V8a2.2 2.2 0 1 0-2.2-2.2M12 9l9 7.2c.8.7.4 1.8-.6 1.8H3.6c-1 0-1.4-1.1-.6-1.8L12 9Z',
   bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  bookmark: 'M7 4h10v16l-5-4-5 4Z',
+  person: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 20c1-4.5 4-6 8-6s7 1.5 8 6',
+  camera: 'M4 8h3l1.6-2.5h6.8L17 8h3v11H4ZM8.6 13a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0',
+  door: 'M14 5H5v14h9M10 12h11M17 8l4 4-4 4',
   leave: 'M14 5h5v5M19 5l-9 9M17 14v5H5V7h5',
 };
 
-export function Icon({ name, color, size = 22 }: { name: keyof typeof ICONS; color: string; size?: number }) {
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, color, size = 22 }: { name: IconName; color: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
       <Path d={ICONS[name]} />

@@ -1,5 +1,5 @@
-import type { Colour, Dressiness, Kind, Mood } from './matching/catalog';
-import { moodsFor, type DislikedPair, type Piece as RulesPiece } from './matching/suggest';
+import { KINDS } from './matching/catalog';
+import { moodsFor, ORDER, type DislikedPair, type Piece as RulesPiece, type SavedOutfit } from './matching/suggest';
 import { correctionsOf, type Draft } from './scan/draft';
 import { supabase } from './supabase';
 
@@ -70,6 +70,44 @@ export async function saveDisliked({ a, b, mood }: DislikedPair) {
   if (error) throw error;
 }
 
+/** Outfits she saved, newest first. */
+export async function listOutfits(): Promise<SavedOutfit[]> {
+  const { data, error } = await supabase
+    .from('outfits')
+    .select('id, name, occasion, made_by, is_favourite, outfit_items(item_id, slot), worn_log(worn_on)')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data.map(({ id, name, occasion, made_by, is_favourite, outfit_items, worn_log }) => ({
+    id, name, mood: occasion, byHer: made_by === 'her', favourite: is_favourite,
+    pieces: outfit_items.sort((x, y) => ORDER.indexOf(x.slot) - ORDER.indexOf(y.slot)).map(({ item_id }) => item_id),
+    worn: worn_log.map(({ worn_on }) => worn_on).sort().reverse(),
+  }));
+}
+
+/** Saves an outfit and its pieces together, or not at all. Safe to repeat. */
+export async function saveOutfit({ id, name, mood, byHer }: SavedOutfit, pieces: Piece[]) {
+  const p_items = pieces.map((p) => ({ item_id: p.id, slot: KINDS[p.kind].area }));
+  const { error } = await supabase.rpc('save_outfit', { p_id: id, p_name: name, p_occasion: mood, p_made_by: byHer ? 'her' : 'app', p_items });
+  if (error) throw error;
+}
+
+export async function updateOutfits(ids: string[], changes: { is_favourite?: boolean; made_by?: 'app' }) {
+  const { error } = await supabase.from('outfits').update(changes).in('id', ids);
+  if (error) throw error;
+}
+
+/** Notes that she wore an outfit on a day. The same day twice counts once. */
+export async function wearOutfit({ id, mood }: SavedOutfit, day: string) {
+  const row = { outfit_id: id, worn_on: day, occasion: mood };
+  const { error } = await supabase.from('worn_log').upsert(row, { onConflict: 'outfit_id,worn_on', ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+export async function deleteOutfit(id: string) {
+  const { error } = await supabase.from('outfits').delete().eq('id', id);
+  if (error) throw error;
+}
+
 /** Removed pieces can come back for 30 days; after that they and their photos are deleted for good. */
 export async function deleteOldRemovals() {
   const limit = new Date(Date.now() - DAYS_TO_KEEP_REMOVED * 24 * HOUR * 1000).toISOString();
@@ -81,6 +119,20 @@ export async function deleteOldRemovals() {
   await supabase.from('items').delete().in('id', data.map(({ id }) => id));
 }
 
+async function upload(path: string, cutout: string) {
+  const bytes = Uint8Array.from(atob(cutout.split(',')[1]), (c) => c.charCodeAt(0));
+  const { error } = await supabase.storage.from(PHOTOS).upload(path, bytes.buffer, { contentType: 'image/webp', upsert: true });
+  if (error) throw error;
+}
+
+/** Gives a saved piece a new photo at a new address. The old photo goes only once the piece points to the new one. */
+export async function replacePhoto({ id, photoPath }: Piece, path: string, cutout: string) {
+  await upload(path, cutout);
+  const { error } = await supabase.from('items').update({ photo_path: path }).eq('id', id);
+  if (error) throw error;
+  if (photoPath && photoPath !== path) await supabase.storage.from(PHOTOS).remove([photoPath]);
+}
+
 /** Safe to repeat: after a dropped connection, a second try overwrites the first instead of adding a copy. */
 export async function savePiece(userId: string, draft: Draft): Promise<Piece> {
   const { id, kind, colour, patterned, accent, kinds, dressiness, moods, seconds } = draft;
@@ -88,9 +140,7 @@ export async function savePiece(userId: string, draft: Draft): Promise<Piece> {
   let photo_path: string | null = null;
   if (cutout) {
     photo_path = `${userId}/${id}.webp`;
-    const bytes = Uint8Array.from(atob(cutout.split(',')[1]), (c) => c.charCodeAt(0));
-    const { error } = await supabase.storage.from(PHOTOS).upload(photo_path, bytes.buffer, { contentType: 'image/webp', upsert: true });
-    if (error) throw error;
+    await upload(photo_path, cutout);
   }
   const { error } = await supabase.from('items').upsert({ id, kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, photo_path });
   if (error) throw error;

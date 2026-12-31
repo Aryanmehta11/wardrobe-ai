@@ -40,3 +40,13 @@ export function addPieces(backend: Backend, ...pieces: [Kind, Colour, object?][]
 
 /** My clothes: everything she has, by category. */
 export const seeAll = (page: Page) => button(page, 'See all').click();
+
+export const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+
+/** An outfit she saved earlier, from the ids of its pieces. */
+export function addOutfit(backend: Backend, id: string, items: { [slot: string]: string }, more: object = {}) {
+  backend.outfits.set(id, {
+    id, name: null, occasion: 'office', made_by: 'app', is_favourite: false, worn: [],
+    items: Object.entries(items).map(([slot, item_id]) => ({ slot, item_id })), ...more,
+  });
+}

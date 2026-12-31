@@ -3,29 +3,44 @@ import React from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/Button';
-import { color, font, HEADING_MAX_SCALE } from '../look';
+import { color, font, HEADING_MAX_SCALE, NOT_SAVED } from '../look';
 
 const REASONS = {
   dark: ["It's too dark to see the colour", 'Move near a window or turn on a light, then try again.'],
   nothing: ["I can't find any clothes here", 'Lay one piece on a plain surface, with some space around it.'],
   failed: ["That scan didn't work", 'Try again, or fill in the details yourself.'],
+  'new photo': ['Use this photo?', 'It replaces the old one. Everything else stays the same.'],
 } as const;
 
-type Props = { why: keyof typeof REASONS; picture: string | null; onRetake: () => void; onByHand: () => void };
+type Props = {
+  why: keyof typeof REASONS;
+  picture: string | null;
+  saving?: 'idle' | 'busy' | 'failed';
+  onRetake: () => void;
+  onByHand?: () => void;
+  /** For a new photo of a piece she already has. */
+  onUse?: () => void;
+  onKeepOld?: () => void;
+};
 
-export default function ProblemScreen({ why, picture, onRetake, onByHand }: Props) {
+/** What is wrong with a photo, or whether to use a new one, and what she can do next. */
+export default function ProblemScreen({ why, picture, saving, onRetake, onByHand, onUse, onKeepOld }: Props) {
   const insets = useSafeAreaInsets();
   const [title, advice] = REASONS[why];
+  const busy = saving === 'busy';
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }]}>
       <StatusBar style="light" />
       <View style={styles.picture}>{picture && <Image source={{ uri: picture }} style={styles.image} resizeMode="contain" />}</View>
       <View style={{ flexGrow: 1, gap: 10 }}>
         <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>
-        <Text style={styles.advice}>{advice}</Text>
+        <Text style={styles.advice}>{why === 'failed' && onKeepOld ? 'Try again, or keep the old photo.' : advice}</Text>
+        <View aria-live="assertive" collapsable={false}>{saving === 'failed' && <Text style={[styles.advice, { color: color.white }]}>{NOT_SAVED}</Text>}</View>
       </View>
-      <Button kind="onPlum" label="Take it again" onPress={onRetake} />
-      <Button kind="onDark" label="Fill in the details myself" onPress={onByHand} />
+      {onUse && <Button kind="onPlum" label={busy ? 'Saving…' : 'Use this photo'} busy={busy} onPress={onUse} />}
+      {!busy && <Button kind={onUse ? 'onDark' : 'onPlum'} label="Take it again" onPress={onRetake} />}
+      {onByHand && <Button kind="onDark" label="Fill in the details myself" onPress={onByHand} />}
+      {onKeepOld && !busy && <Button kind="onDark" label="Keep the old photo" onPress={onKeepOld} />}
     </ScrollView>
   );
 }

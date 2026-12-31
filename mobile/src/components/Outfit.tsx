@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { Piece } from '../closet';
-import { color, font, HEADING_MAX_SCALE } from '../look';
+import { capital, color, font, HEADING_MAX_SCALE } from '../look';
 import { KINDS, type Kind } from '../matching/catalog';
 import type { Idea, Outfit } from '../matching/suggest';
 import { useLargeText } from '../platform';
@@ -68,6 +68,13 @@ export function Look({ pieces, width, arch = false }: { pieces: Shown[]; width: 
       })}
     </View>
   );
+}
+
+/** "White shirt, navy trousers and black flats", for an outfit she hasn't named */
+export function clothesNames(pieces: Piece[]) {
+  const names = pieces.map(shortName);
+  const words = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join();
+  return capital(words);
 }
 
 const PARTS: Partial<Record<Outfit['missing'][number], string>> = { dupatta: 'a dupatta', footwear: 'footwear' };

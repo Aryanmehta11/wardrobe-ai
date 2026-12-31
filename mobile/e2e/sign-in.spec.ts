@@ -92,8 +92,7 @@ test.describe('Home', () => {
     await signIn(page);
     await expect(page.getByText('Your closet is empty')).toBeVisible();
     await expect(page.getByText('Tap Scan to add your first piece.')).toBeVisible();
-    await expect(page.getByRole('button')).toHaveText(['Scan', 'Sign out']);
-    await expect(page.getByRole('tab')).toHaveCount(0);
+    await expect(page.getByRole('button')).toHaveText(['Scan']);
   });
 
   for (const blank of ['', '   ']) {
@@ -133,7 +132,7 @@ test.describe('Home', () => {
     await signIn(page);
     await expect.poll(() => backend.count('PATCH', '/rest/v1/profiles')).toBeGreaterThan(0);
     await expect(title(page, "Rhea's closet")).toBeVisible();
-    await expect(page.locator('[aria-live]')).toHaveText(['', '']);
+    await expect(page.locator('[aria-live]')).toHaveText(['']);
   });
 });
 
@@ -210,6 +209,7 @@ test.describe('Reopening', () => {
 test.describe('Signing out', () => {
   test('A8: shows Welcome, clears the phone, and Back never returns to Home', async ({ page, backend }) => {
     await signIn(page);
+    await page.getByRole('tab', { name: 'Rhea' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(title(page, 'Find what goes with what you own')).toBeVisible();
     expect(await savedOnPhone(page)).toEqual([]);
@@ -227,6 +227,7 @@ test.describe('Signing out', () => {
     let answer = () => {};
     backend.profileDelay = new Promise((resolve) => (answer = resolve));
     await signIn(page);
+    await page.getByRole('tab', { name: 'Rhea' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     backend.google = 'wait';
     const popup = page.waitForEvent('popup');
@@ -249,6 +250,7 @@ test.describe('Signing out', () => {
     backend.offline = true;
     await hoursLater(context, backend);
     await page.reload();
+    await page.getByRole('tab', { name: 'Rhea' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(title(page, 'Find what goes with what you own')).toBeVisible({ timeout: 2_000 });
     expect(await savedOnPhone(page)).toEqual([]);

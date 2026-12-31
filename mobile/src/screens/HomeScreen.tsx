@@ -11,7 +11,7 @@ import { Panel, whyItWorks } from '../components/Outfit';
 import { Hanging, News, Rail } from '../components/Rail';
 import { capital, color, FAVOURITE_TINT, font, HEADING_MAX_SCALE, MOOD } from '../look';
 import { MOODS, type Mood } from '../matching/catalog';
-import { moodsFor, readyOutfit, type DislikedPair, type Outfit } from '../matching/suggest';
+import { moodsFor, readyOutfit, type DislikedPair, type Outfit, type SavedOutfit } from '../matching/suggest';
 import { pieceName, type Draft } from '../scan/draft';
 
 type Props = {
@@ -19,6 +19,7 @@ type Props = {
   /** null while loading; 'unavailable' when they can't be loaded and this phone has no copy. */
   pieces: Piece[] | null | 'unavailable';
   disliked: DislikedPair[];
+  saved: SavedOutfit[];
   /** A piece she scanned but hasn't saved. */
   waiting: Draft | null;
   notice: string;
@@ -29,20 +30,19 @@ type Props = {
   onOpen: (piece: Piece) => void;
   onSeeAll: () => void;
   onDislike: (outfit: Outfit) => Promise<boolean>;
+  onSwap: (outfit: Outfit) => void;
   onUndo: () => void;
-  onSignOut: () => Promise<void>;
 };
 
-export default function HomeScreen({ name, pieces, disliked, waiting, notice, removed, onScan, onContinue, onOpen, onSeeAll, onDislike, onUndo, onSignOut }: Props) {
+export default function HomeScreen({ name, pieces, disliked, saved, waiting, notice, removed, onScan, onContinue, onOpen, onSeeAll, onDislike, onSwap, onUndo }: Props) {
   const insets = useSafeAreaInsets();
-  const [message, setMessage] = useState('');
   const [mood, setMood] = useState<Mood | 'favourites'>('office');
   const clothes = Array.isArray(pieces) && pieces.length ? pieces : null;
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 12 }]}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 12 }]}>
         <View style={[styles.top, clothes && { backgroundColor: mood === 'favourites' ? FAVOURITE_TINT : MOOD[mood].tint }]}>
           <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
             <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>
@@ -65,7 +65,7 @@ export default function HomeScreen({ name, pieces, disliked, waiting, notice, re
                 </Pressable>
                 {MOODS.map((m) => <Choice key={m} label={capital(m)} on={m === mood} onPress={() => setMood(m)} />)}
               </ScrollView>
-              <Ready clothes={clothes} mood={mood} disliked={disliked} onDislike={onDislike} />
+              <Ready clothes={clothes} mood={mood} disliked={disliked} saved={saved} onDislike={onDislike} onSwap={onSwap} />
             </>
           ) : (
             <View style={{ height: 22 }} />
@@ -99,28 +99,20 @@ export default function HomeScreen({ name, pieces, disliked, waiting, notice, re
             )}
           </View>
         )}
-        {/* On a View, because Android ignores aria-live on Text, and drops a View that does nothing else unless told not to. */}
-        <View aria-live="polite" collapsable={false}>
-          {message !== '' && <Text style={[styles.text, styles.message]}>{message}</Text>}
-        </View>
-        <Button
-          kind="quiet"
-          label="Sign out"
-          onPress={() => onSignOut().catch(() => setMessage("Signing out didn't work, so please try again."))}
-        />
       </ScrollView>
     </View>
   );
 }
 
-type ReadyProps = { clothes: Piece[]; mood: Mood | 'favourites'; disliked: DislikedPair[]; onDislike: (outfit: Outfit) => Promise<boolean> };
+type ReadyProps = { clothes: Piece[]; mood: Mood | 'favourites'; disliked: DislikedPair[]; saved: SavedOutfit[]; onDislike: (outfit: Outfit) => Promise<boolean>; onSwap: (outfit: Outfit) => void };
 
 /** One outfit from her own clothes, or what to do when there is none. */
-function Ready({ clothes, mood, disliked, onDislike }: ReadyProps) {
-  const outfit = useMemo(() => readyOutfit(clothes, mood === 'favourites' ? undefined : mood, disliked), [clothes, mood, disliked]);
+function Ready({ clothes, mood, disliked, saved, onDislike, onSwap }: ReadyProps) {
+  const outfit = useMemo(() => readyOutfit(clothes, mood === 'favourites' ? undefined : mood, disliked, saved), [clothes, mood, disliked, saved]);
   if (outfit) {
     return (
       <Panel title={mood === 'favourites' ? 'Your favourite' : MOOD[mood].ready} text={whyItWorks(outfit)} pieces={outfit.pieces}>
+        <Button kind="white" label="Try other pieces" onPress={() => onSwap(outfit)} />
         <NotForMe outfit={outfit} onDislike={onDislike} />
       </Panel>
     );
@@ -176,5 +168,4 @@ const styles = StyleSheet.create({
   emptyTitle: { textAlign: 'center', fontFamily: font.heading, fontSize: 24, lineHeight: 30, color: color.ink },
   text: { textAlign: 'center', fontFamily: font.text, fontSize: 17, lineHeight: 24, color: color.inkSoft },
   waiting: { margin: 20, marginBottom: 0, padding: 16, gap: 12, borderRadius: 20, backgroundColor: '#F6EFF4' },
-  message: { fontFamily: font.button, color: color.plumDark },
 });

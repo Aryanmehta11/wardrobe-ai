@@ -3,13 +3,17 @@ import { View } from 'react-native';
 import type { Piece } from '../closet';
 import type { Draft } from '../scan/draft';
 import { useCloset } from '../useCloset';
+import Tabs from '../components/Tabs';
 import CameraScreen from './CameraScreen';
 import CheckScreen from './CheckScreen';
 import GoesWithScreen from './GoesWithScreen';
 import HomeScreen from './HomeScreen';
 import MyClothesScreen from './MyClothesScreen';
+import OutfitScreen from './OutfitScreen';
 import PieceScreen from './PieceScreen';
 import ProblemScreen from './ProblemScreen';
+import ProfileScreen from './ProfileScreen';
+import SavedOutfitsScreen from './SavedOutfitsScreen';
 import SavedScreen from './SavedScreen';
 
 type Props = { userId: string; name: string; onSignOut: () => Promise<void> };
@@ -17,76 +21,135 @@ type Props = { userId: string; name: string; onSignOut: () => Promise<void> };
 /** Everything she sees once signed in: her clothes, and the way from a photo to a saved piece. */
 export default function Closet({ userId, name, onSignOut }: Props) {
   const closet = useCloset(userId);
-  const { pieces, disliked, step, draft, notice } = closet;
-  const piece = 'id' in step && Array.isArray(pieces) ? pieces.find(({ id }) => id === step.id) : undefined;
+  const { pieces, disliked, outfits, saved, step, list, draft, notice } = closet;
   const clothes = Array.isArray(pieces) ? pieces : null;
-  const at = 'id' in step && !piece ? closet.list : step.at; // a piece that is gone leaves her in the list
+  const pieceId = 'id' in step ? step.id : undefined;
+  const piece = pieceId ? clothes?.find(({ id }) => id === pieceId) : undefined;
+  const outfit = step.at === 'outfit' ? saved.find(({ id }) => id === step.savedId) : undefined;
+  // A piece or outfit that is gone leaves her in the list.
+  const at = (pieceId && !piece) || (step.at === 'outfit' && step.savedId && !outfit) ? list : step.at;
+  const shown = (screen: string) => ({ flex: 1, display: at === screen ? 'flex' : 'none' }) as const;
 
   return (
     <View style={{ flex: 1 }}>
       {/* Hidden rather than closed, so she comes back to the same place in her clothes. */}
-      <View style={{ flex: 1, display: at === 'closet' ? 'flex' : 'none' }}>
+      <View style={shown('closet')}>
         <HomeScreen
           name={name}
           pieces={pieces}
           disliked={disliked}
+          saved={saved}
           waiting={draft}
           notice={notice}
           removed={closet.removed}
-          onScan={closet.openCamera}
+          onScan={() => closet.openCamera()}
           onContinue={closet.check}
           onOpen={closet.open}
           onSeeAll={closet.seeAll}
           onDislike={closet.dislike}
+          onSwap={closet.tryPieces}
           onUndo={closet.undoRemove}
-          onSignOut={onSignOut}
         />
       </View>
-      {closet.list === 'clothes' && (
-        <View style={{ flex: 1, display: at === 'clothes' ? 'flex' : 'none' }}>
+      {list === 'clothes' && (
+        <View style={shown('clothes')}>
           <MyClothesScreen
             pieces={clothes ?? []}
             notice={notice}
             removed={closet.removed}
             onBack={closet.goHome}
-            onScan={closet.openCamera}
+            onScan={() => closet.openCamera()}
             onOpen={closet.open}
             onUndo={closet.undoRemove}
           />
         </View>
       )}
-      {(step.at === 'camera' || step.at === 'scanning') && (
-        <CameraScreen scanning={step.at === 'scanning'} onPhoto={closet.read} onClose={closet.leave} />
+      {list === 'outfits' && (
+        <View style={shown('outfits')}>
+          <SavedOutfitsScreen
+            outfits={saved}
+            closet={clothes ?? []}
+            state={outfits === 'unavailable' || pieces === 'unavailable' ? 'unavailable' : !outfits || !pieces ? 'loading' : closet.outfitsOld ? 'old' : 'ready'}
+            said={(step.at === 'outfits' && step.said) || ''}
+            onOpen={closet.openOutfit}
+            onFavourite={closet.favouriteOutfit}
+          />
+        </View>
       )}
-      {step.at === 'problem' && (
-        <ProblemScreen why={step.why} picture={draft?.cutout ?? null} onRetake={closet.retake} onByHand={closet.check} />
+      {at === 'profile' && <ProfileScreen name={name} waiting={!!draft} onSignOut={onSignOut} />}
+      {at === list && <Tabs list={list} name={name} onShow={closet.showList} />}
+      {step.at === 'outfit' && at === 'outfit' && clothes && (
+        <OutfitScreen
+          key={step.savedId ?? 'suggestion'}
+          start={step.start}
+          tapped={step.tapped}
+          outfit={outfit}
+          saved={saved}
+          closet={clothes}
+          onBack={() => closet.setStep(step.back)}
+          onSave={closet.saveLook}
+          onWear={closet.wear}
+          onOpen={closet.openOutfit}
+          onDelete={closet.removeOutfit}
+        />
+      )}
+      {(step.at === 'camera' || step.at === 'scanning') && (
+        <CameraScreen
+          title={step.id ? 'New photo' : 'Add clothes'}
+          scanning={step.at === 'scanning'}
+          onPhoto={(photo) => void (step.id ? closet.readAgain(photo, step.id) : closet.read(photo))}
+          onClose={() => (step.id ? closet.showDetails(step.id) : closet.leave())}
+        />
+      )}
+      {step.at === 'problem' && (step.id ? (
+        <ProblemScreen why={step.why} picture={null} onRetake={() => closet.retake(step.id)} onKeepOld={() => closet.showDetails(step.id!)} />
+      ) : (
+        <ProblemScreen why={step.why} picture={draft?.cutout ?? null} onRetake={() => closet.retake()} onByHand={closet.check} />
+      ))}
+      {step.at === 'new photo' && piece && (
+        <ProblemScreen
+          why="new photo"
+          picture={step.cutout}
+          saving={closet.saving}
+          onUse={() => void closet.usePhoto(piece, step.path, step.cutout)}
+          onRetake={() => closet.retake(piece.id)}
+          onKeepOld={() => closet.showDetails(piece.id)}
+        />
       )}
       {step.at === 'check' && draft && (
-        <CheckScreen key={draft.id} draft={draft} saving={closet.saving} onChange={closet.change} onSave={closet.save} onOther={closet.retake} />
+        <CheckScreen key={draft.id} draft={draft} saving={closet.saving} onChange={closet.change} onSave={closet.save} onOther={() => closet.retake()} />
       )}
       {step.at === 'saved' && (
-        <SavedScreen piece={step.piece} closet={clothes} disliked={disliked} onOpen={closet.open} onNext={closet.openCamera} onDone={closet.leave} />
+        <SavedScreen piece={step.piece} closet={clothes} disliked={disliked} onOpen={closet.open} onNext={() => closet.openCamera()} onDone={closet.leave} />
       )}
       {step.at === 'goes with' && piece && (
         <GoesWithScreen
           piece={piece}
           closet={clothes!}
           disliked={disliked}
+          saved={saved}
+          startsIn={step.mood}
           notice={notice}
           onBack={closet.leave}
           onFavourite={() => closet.update(piece.id, { is_favourite: !piece.favourite })}
           onDetails={() => closet.showDetails(piece.id)}
           onDislike={closet.dislike}
+          onSwap={(chosen) => closet.tryPieces(chosen, piece.id)}
+          onSave={closet.saveLook}
+          onWear={closet.wear}
+          onOpenOutfit={closet.openOutfit}
         />
       )}
       {step.at === 'piece' && piece && (
         <PieceScreen
           piece={piece}
-          notice={notice}
+          notice={notice || step.said || ''}
+          usedIn={Array.isArray(outfits) ? saved.filter((o) => o.pieces.includes(piece.id)).length : null}
           onBack={() => closet.leaveDetails(piece.id)}
           onFavourite={() => closet.update(piece.id, { is_favourite: !piece.favourite })}
           onFits={() => closet.update(piece.id, { fits_now: !piece.fitsNow })}
           onFix={() => closet.fix(piece.id)}
+          onPhoto={() => closet.openCamera(piece.id)}
           onMatch={() => closet.open(piece)}
           onRemove={() => closet.remove(piece)}
         />

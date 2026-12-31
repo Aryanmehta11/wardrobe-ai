@@ -6,13 +6,31 @@ import { canMatch, type Piece } from '../closet';
 import { Arch, HeartIcon, Icon } from '../components/Art';
 import Button from '../components/Button';
 import { Photo } from '../components/Outfit';
+import Row from '../components/Row';
 import { color, font, HEADING_MAX_SCALE } from '../look';
 import { KINDS } from '../matching/catalog';
 import { pieceName } from '../scan/draft';
 
-type Props = { piece: Piece; notice: string; onBack: () => void; onFavourite: () => void; onFits: () => void; onFix: () => void; onMatch: () => void; onRemove: () => void };
+type Props = {
+  piece: Piece;
+  notice: string;
+  /** How many saved outfits use it; null when they can't be loaded. */
+  usedIn: number | null;
+  onBack: () => void;
+  onFavourite: () => void;
+  onFits: () => void;
+  onFix: () => void;
+  onPhoto: () => void;
+  onMatch: () => void;
+  onRemove: () => void;
+};
 
-export default function PieceScreen({ piece, notice, onBack, onFavourite, onFits, onFix, onMatch, onRemove }: Props) {
+const goToo = (usedIn: number | null) =>
+  usedIn === null ? 'Any saved outfit that uses it will go too. '
+    : usedIn === 1 ? 'The saved outfit that uses it will go too. '
+      : usedIn ? `The ${usedIn} saved outfits that use it will go too. ` : '';
+
+export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite, onFits, onFix, onPhoto, onMatch, onRemove }: Props) {
   const insets = useSafeAreaInsets();
   const [asking, setAsking] = useState(false);
   const { kind, moods, favourite, fitsNow } = piece;
@@ -42,31 +60,21 @@ export default function PieceScreen({ piece, notice, onBack, onFavourite, onFits
       {asking ? (
         <View style={styles.actions}>
           <Text role="heading" style={styles.ask}>Remove this {KINDS[kind].label.toLowerCase()}?</Text>
-          <Text style={styles.text}>You can undo this right after.</Text>
+          <Text style={styles.text}>{goToo(usedIn)}You can undo this right after.</Text>
           <Button kind="main" label="Remove it" onPress={onRemove} />
           <Button kind="quiet" label="Keep it" onPress={() => setAsking(false)} />
         </View>
       ) : (
         <View style={styles.rows}>
           <Row icon="pencil" label="Fix details" onPress={onFix} />
+          {/* Swimwear is kept without a photo. */}
+          {kind !== 'swimwear' && <Row icon="camera" label="Take a new photo" onPress={onPhoto} />}
           <Row icon="hanger" label="Doesn't fit right now" on={!fitsNow} onPress={onFits} />
           <Row icon="bin" label="I don't have this anymore" onPress={() => setAsking(true)} />
           {canMatch(piece) && <View style={styles.main}><Button kind="main" label="See what goes with it" onPress={onMatch} /></View>}
         </View>
       )}
     </ScrollView>
-  );
-}
-
-type RowProps = { icon: 'pencil' | 'hanger' | 'bin'; label: string; onPress: () => void; /** Given only when the row switches something on and off. */ on?: boolean };
-
-function Row({ icon, label, onPress, on }: RowProps) {
-  const tone = icon === 'bin' ? '#A3202C' : on ? color.plum : color.ink;
-  return (
-    <Pressable role="button" aria-pressed={on} accessibilityState={on === undefined ? undefined : { selected: on }} onPress={onPress} style={[styles.row, on && styles.rowOn]}>
-      <Icon name={icon} color={tone} />
-      <Text style={[styles.rowText, { color: tone }]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -84,9 +92,6 @@ const styles = StyleSheet.create({
   message: { paddingTop: 8, fontFamily: font.button, fontSize: 15, color: color.plumDark },
   actions: { flexGrow: 1, paddingHorizontal: 20, gap: 8 },
   rows: { flexGrow: 1, paddingHorizontal: 20 },
-  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 4, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#DEDBE3' },
-  rowOn: { backgroundColor: '#F8E6EE' },
-  rowText: { flexShrink: 1, fontFamily: font.button, fontSize: 16 },
   main: { paddingTop: 20 },
   ask: { fontFamily: font.heading, fontSize: 20, lineHeight: 26, color: color.ink },
 });

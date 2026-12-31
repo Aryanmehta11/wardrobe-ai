@@ -1,24 +1,38 @@
 import { randomUUID } from 'expo-crypto';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
-import { canMatch, deleteOldRemovals, fixPiece, listDisliked, listPieces, saveDisliked, savePiece, updatePiece, type Piece } from './closet';
+import {
+  canMatch, deleteOldRemovals, deleteOutfit, fixPiece, listDisliked, listOutfits, listPieces, replacePhoto, saveDisliked, saveOutfit, savePiece, updateOutfits, updatePiece,
+  wearOutfit, type Piece,
+} from './closet';
 import { NOT_SAVED } from './look';
-import type { DislikedPair, Outfit } from './matching/suggest';
+import type { Mood } from './matching/catalog';
+import { dayOf } from './matching/days';
+import { findSaved, inOrder, type DislikedPair, type Outfit, type SavedOutfit } from './matching/suggest';
+import { onAppActive } from './platform';
 import { startDraft, type Draft } from './scan/draft';
 import type { Scan } from './scan/result';
 import { loadScanner, scan } from './scan/scanner';
 import { phone } from './supabase';
 
+/** Clothes for one mood, on their way to being saved or worn. */
+export type Look = { mood: Mood; pieces: Piece[]; /** She chose the pieces herself. */ byHer?: boolean };
+
+/** The screens she goes back to: the tabs, and all her clothes. */
+export type List = 'closet' | 'clothes' | 'outfits' | 'profile';
+
+// The camera steps carry an id when the photo is for a piece she already has.
 export type Step =
-  | { at: 'closet' }
-  | { at: 'clothes' }
-  | { at: 'camera' }
-  | { at: 'scanning' }
-  | { at: 'problem'; why: NonNullable<Scan['problem']> | 'failed' }
+  | { at: 'closet' | 'clothes' | 'profile' }
+  | { at: 'outfits'; said?: string }
+  | { at: 'outfit'; start: Look; /** The piece she came from, which stays. */ tapped?: string; /** Set when she is changing an outfit she saved. */ savedId?: string; back: Step }
+  | { at: 'camera' | 'scanning'; id?: string }
+  | { at: 'problem'; why: NonNullable<Scan['problem']> | 'failed'; id?: string }
+  | { at: 'new photo'; id: string; cutout: string; path: string }
   | { at: 'check' }
   | { at: 'saved'; piece: Piece }
-  | { at: 'goes with'; id: string }
-  | { at: 'piece'; id: string }
+  | { at: 'goes with'; id: string; mood?: Mood }
+  | { at: 'piece'; id: string; said?: string }
   | { at: 'fix'; id: string };
 
 /** Everything between opening the closet and saving a piece. */
@@ -30,9 +44,14 @@ export function useCloset(userId: string) {
   const [pieces, setPieces] = useState<Piece[] | null | 'unavailable'>(null);
   /** Outfits she said "Not for me" to. */
   const [disliked, setDisliked] = useState<DislikedPair[]>([]);
+  const OUTFITS_KEY = `outfits-${userId}`;
+  const [outfits, setOutfits] = useState<SavedOutfit[] | null | 'unavailable'>(null);
+  /** True when these are only the phone's copy. */
+  const [outfitsOld, setOutfitsOld] = useState(false);
+  const outfitChanges = useRef(0);
   const [step, setStep] = useState<Step>({ at: 'closet' });
   /** Which list of clothes she came from, and goes back to. */
-  const [list, setList] = useState<'closet' | 'clothes'>('closet');
+  const [list, setList] = useState<List>('closet');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState<'idle' | 'busy' | 'failed'>('idle');
 
@@ -70,6 +89,42 @@ export function useCloset(userId: string) {
     if (disliked.length) phone.setItem(DISLIKED_KEY, JSON.stringify(disliked)).catch(() => {});
   }, [disliked, DISLIKED_KEY]);
 
+  const loadOutfits = useCallback(async () => {
+    try {
+      let latest, before;
+      do { // a list asked for before a change would undo that change on the screen
+        before = outfitChanges.current;
+        latest = await listOutfits();
+      } while (before !== outfitChanges.current);
+      setOutfits(latest);
+      setOutfitsOld(false);
+    } catch {
+      setOutfits((shown) => shown ?? 'unavailable');
+      setOutfitsOld(true);
+    }
+  }, []);
+  /** Shows a change the server has confirmed. */
+  const changeOutfits = useCallback(async (change: (shown: SavedOutfit[]) => SavedOutfit[]) => {
+    outfitChanges.current++;
+    if (Array.isArray(outfits)) setOutfits((shown) => change(shown as SavedOutfit[]));
+    else await loadOutfits();
+  }, [outfits, loadOutfits]);
+  useEffect(() => {
+    phone.getItem(OUTFITS_KEY).then((copy) => copy && setOutfits((shown) => shown ?? JSON.parse(copy))).catch(() => {}).then(loadOutfits);
+  }, [OUTFITS_KEY, loadOutfits]);
+  useEffect(() => {
+    if (Array.isArray(outfits)) phone.setItem(OUTFITS_KEY, JSON.stringify(outfits)).catch(() => {});
+  }, [outfits, OUTFITS_KEY]);
+
+  // The app can stay open overnight, and "today" must not.
+  const [today, setToday] = useState(() => dayOf(new Date()));
+  useEffect(() => onAppActive((active) => active && setToday(dayOf(new Date()))), []);
+  /** Outfits with all their pieces. Those of a removed piece are hidden, so Undo brings them back. */
+  const saved = useMemo(() => {
+    const have = new Set(Array.isArray(pieces) ? pieces.map(({ id }) => id) : []);
+    return Array.isArray(outfits) ? outfits.filter((o) => o.pieces.every((id) => have.has(id))) : [];
+  }, [outfits, pieces, today]);
+
   useEffect(() => {
     phone.getItem(PIECES_KEY)
       // A copy kept by an older version of the app has no pattern or fit yet.
@@ -86,11 +141,20 @@ export function useCloset(userId: string) {
     }).catch(() => {});
   }, [reload, DRAFT_KEY, PIECES_KEY]);
 
-  const openCamera = useCallback(() => {
+  const openCamera = useCallback((id?: string) => {
     setSaving('idle');
-    setStep({ at: 'camera' });
+    setStep({ at: 'camera', id });
     loadScanner().catch(() => {}); // a head start; scan() tries again and reports what goes wrong
   }, []);
+
+  /** A new photo of a saved piece keeps its details, so only the picture is used. */
+  const readAgain = useCallback(async (photo: string, id: string) => {
+    setStep({ at: 'scanning', id });
+    const { problem, cutout } = await scan(photo).catch(() => ({ problem: 'failed' as const, cutout: null }));
+    if (problem || !cutout) setStep({ at: 'problem', why: problem ?? 'nothing', id });
+    // A new address each time, because the phone keeps showing the photo it knows at the old one.
+    else setStep({ at: 'new photo', id, cutout, path: `${userId}/${id}-${Date.now()}.webp` });
+  }, [userId]);
 
   const read = useCallback(async (photo: string) => {
     setStep({ at: 'scanning' });
@@ -140,14 +204,74 @@ export function useCloset(userId: string) {
   /** Says no to the two main pieces of an outfit together, in that mood only. True once it is saved. */
   const dislike = useCallback(async ({ mood, pieces: [a, b] }: Outfit) => {
     const pair = { a: a.id, b: b.id, mood };
+    // Her own versions come first whatever she disliked, so they stop counting as her own. They stay saved.
+    const hers = saved.filter((o) => o.byHer && o.mood === mood && [a, b].every(({ id }) => o.pieces.includes(id))).map(({ id }) => id);
     try {
       await saveDisliked(pair);
+      if (hers.length) await updateOutfits(hers, { made_by: 'app' });
     } catch {
       return false;
     }
     addDisliked([pair]);
+    if (hers.length) await changeOutfits((shown) => shown.map((o) => (hers.includes(o.id) ? { ...o, byHer: false } : o)));
     return true;
-  }, [addDisliked]);
+  }, [addDisliked, saved, changeOutfits]);
+
+  /** Ids given to outfits that may not have reached the server, so trying again can't add a second one. */
+  const newIds = useRef<Record<string, string>>({});
+  /** Saves these clothes as an outfit: over `old`, or over one with the same clothes and mood, or as a new one. */
+  const keepLook = useCallback(async ({ mood, pieces: chosen, byHer }: Look, old?: SavedOutfit, name?: string | null) => {
+    const clothes = inOrder(chosen);
+    const ids = clothes.map(({ id }) => id);
+    const known = old ?? findSaved(saved, { mood, pieces: clothes });
+    const key = [mood, ...ids].join();
+    if (!newIds.current[key] || saved.some(({ id }) => id === newIds.current[key])) newIds.current[key] = randomUUID();
+    const outfit: SavedOutfit = {
+      id: known?.id ?? newIds.current[key], name: name === undefined ? known?.name ?? null : name, mood, byHer: byHer || !!known?.byHer,
+      favourite: !!known?.favourite, pieces: ids, worn: known?.worn ?? [],
+    };
+    await saveOutfit(outfit, clothes);
+    await changeOutfits((shown) => (shown.some(({ id }) => id === outfit.id) ? shown.map((o) => (o.id === outfit.id ? outfit : o)) : [outfit, ...shown]));
+    return outfit;
+  }, [saved, changeOutfits]);
+  /** Each of these answers with what to tell her when it didn't work, or '' when it did. */
+  const saveLook = useCallback((...what: Parameters<typeof keepLook>) => keepLook(...what).then(() => '', () => NOT_SAVED), [keepLook]);
+  const wear = useCallback(async (look: Look, known?: SavedOutfit) => {
+    const day = dayOf(new Date());
+    let outfit: SavedOutfit;
+    try {
+      outfit = known ?? await keepLook(look);
+    } catch {
+      return NOT_SAVED;
+    }
+    try {
+      await wearOutfit(outfit, day);
+    } catch {
+      return "The outfit is saved, but not that you're wearing it today. Check your internet and try again.";
+    }
+    await changeOutfits((shown) => shown.map((o) => (o.id === outfit.id ? { ...o, worn: [...new Set([day, ...o.worn])] } : o)));
+    return '';
+  }, [keepLook, changeOutfits]);
+  const favouriteOutfit = useCallback(async ({ id, favourite }: SavedOutfit) => {
+    try {
+      await updateOutfits([id], { is_favourite: !favourite });
+    } catch {
+      setStep((now) => (now.at === 'outfits' ? { at: 'outfits', said: NOT_SAVED } : now));
+      return;
+    }
+    await changeOutfits((shown) => shown.map((o) => (o.id === id ? { ...o, favourite: !favourite } : o)));
+    setStep((now) => (now.at === 'outfits' ? { at: 'outfits' } : now));
+  }, [changeOutfits]);
+  const removeOutfit = useCallback(async (id: string) => {
+    try {
+      await deleteOutfit(id);
+    } catch {
+      return NOT_SAVED;
+    }
+    await changeOutfits((shown) => shown.filter((o) => o.id !== id));
+    setStep((now) => (now.at === 'outfit' ? { at: 'outfits', said: 'Outfit deleted. The clothes are still in your closet.' } : now));
+    return '';
+  }, [changeOutfits]);
 
   const showDetails = useCallback((id: string) => {
     setRemoved(null);
@@ -175,12 +299,39 @@ export function useCloset(userId: string) {
     setSaving('idle');
     showDetails(piece.id);
   }, [reload, showDetails]);
+  const usePhoto = useCallback(async (piece: Piece, path: string, cutout: string) => {
+    setSaving('busy');
+    try {
+      await replacePhoto(piece, path, cutout);
+    } catch {
+      setSaving('failed');
+      return;
+    }
+    setPieces((shown) => (Array.isArray(shown) ? shown.map((p) => (p.id === piece.id ? { ...p, photoPath: path, photo: cutout } : p)) : shown));
+    setSaving('idle');
+    setNotice('');
+    setStep({ at: 'piece', id: piece.id, said: 'The new photo is saved.' });
+    void reload();
+  }, [reload]);
   /** Back to the clothes she came from. A piece she was checking waits on Home. */
   const leave = useCallback(() => setStep({ at: list }), [list]);
-  const showList = useCallback((next: 'closet' | 'clothes') => {
+  const showList = useCallback((next: List) => {
     setList(next);
     setStep({ at: next });
+    if (next === 'outfits') void loadOutfits(); // she may have changed them on another phone
+  }, [loadOutfits]);
+  /** Trying other pieces in a suggestion, or opening an outfit she saved. Back returns to this screen. */
+  const tryPieces = useCallback((outfit: Outfit, tapped?: string) => {
+    const back: Step = tapped ? { at: 'goes with', id: tapped, mood: outfit.mood } : { at: 'closet' };
+    setStep({ at: 'outfit', start: { mood: outfit.mood, pieces: outfit.pieces as Piece[] }, tapped, back });
   }, []);
+  const openOutfit = useCallback(({ id, mood, pieces: ids }: SavedOutfit) => {
+    const clothes = Array.isArray(pieces) ? ids.map((one) => pieces.find((p) => p.id === one)!) : [];
+    setStep((now) => ({
+      at: 'outfit', start: { mood, pieces: clothes }, savedId: id,
+      back: now.at === 'outfit' ? now.back : now.at === 'goes with' ? { ...now, mood } : { at: 'outfits' },
+    }));
+  }, [pieces]);
   const seeAll = useCallback(() => showList('clothes'), [showList]);
   const goHome = useCallback(() => showList('closet'), [showList]);
   const remove = useCallback(async (piece: Piece) => {
@@ -193,9 +344,9 @@ export function useCloset(userId: string) {
   }, [removed, update]);
 
   /** Throws the photo away and starts again. */
-  const retake = useCallback(() => {
-    keep(null);
-    openCamera();
+  const retake = useCallback((id?: string) => {
+    if (!id) keep(null);
+    openCamera(id);
   }, [keep, openCamera]);
   const check = useCallback(() => setStep({ at: 'check' }), []);
   /** One screen back from a piece's details. */
@@ -208,8 +359,10 @@ export function useCloset(userId: string) {
   useEffect(() => {
     if (step.at === 'closet') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (step.at === 'problem') retake();
-      else if (step.at === 'clothes') goHome();
+      if (step.at === 'problem') retake(step.id);
+      else if (step.at === 'clothes' || step.at === 'outfits' || step.at === 'profile') goHome();
+      else if (step.at === 'outfit') setStep(step.back);
+      else if ((step.at === 'camera' || step.at === 'new photo') && step.id && saving !== 'busy') showDetails(step.id);
       else if (step.at === 'piece') leaveDetails(step.id);
       else if (step.at === 'fix' && saving !== 'busy') showDetails(step.id);
       else if (step.at !== 'scanning' && saving !== 'busy') leave();
@@ -219,7 +372,8 @@ export function useCloset(userId: string) {
   }, [step, saving, retake, goHome, leaveDetails, showDetails, leave]);
 
   return {
-    pieces, disliked, step, list, draft, saving, notice, removed,
-    openCamera, read, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, update, fix, saveFix, remove, undoRemove,
+    pieces, disliked, outfits, outfitsOld, saved, step, list, draft, saving, notice, removed,
+    openCamera, read, readAgain, usePhoto, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, update, fix, saveFix, remove, undoRemove,
+    showList, setStep, tryPieces, openOutfit, saveLook, wear, favouriteOutfit, removeOutfit,
   };
 }

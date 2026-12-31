@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { Colour, Kind, KINDS, MOODS } from './catalog';
-import { moodsFor, Piece, rankOutfits, readyOutfit, startMood, suggest } from './suggest';
+import { dayOf, wornWords } from './days';
+import { findSaved, moodsFor, Piece, rankOutfits, readyOutfit, SavedOutfit, startMood, suggest, swapParts, whyTogether } from './suggest';
 
 function piece(kind: Kind, colour: Colour, more: Partial<Piece> = {}): Piece {
   return {
@@ -414,5 +415,137 @@ describe('the ready outfit', () => {
     const closet = [whiteShirt, navyTrousers, blueJeans];
     assert.equal(readyOutfit(closet), undefined);
     assert.equal(readyOutfit([whiteShirt, navyTrousers, { ...blueJeans, favourite: true }])!.pieces[1].id, 'denim-jeans');
+  });
+});
+
+const daysAgo = (days: number) => dayOf(new Date(Date.now() - days * 86_400_000));
+const saved = (mood: SavedOutfit['mood'], pieces: Piece[], more: Partial<SavedOutfit> = {}): SavedOutfit =>
+  ({ id: pieces.map((p) => p.id).join(), name: null, mood, byHer: false, favourite: false, pieces: pieces.map((p) => p.id), worn: [], ...more });
+const first = (p: Piece, closet: Piece[], mood: SavedOutfit['mood'], mine: SavedOutfit[] = [], no: any[] = []) =>
+  rankOutfits(p, closet, mood, no, mine)[0]?.pieces.map((x) => x.id);
+
+describe('outfits she saved', () => {
+  const flats = piece('flats', 'black');
+  const closet = [whiteShirt, navyTrousers, blueJeans, maroonGhagra, flats];
+  const hers = saved('office', [whiteShirt, maroonGhagra, flats], { byHer: true });
+
+  test('M18: one kurti gets a different outfit for Office and for Festive', () => {
+    const clothes = [kurti, navyTrousers, piece('sharara', 'maroon'), piece('juttis', 'gold'), flats];
+    assert.deepEqual(first(kurti, clothes, 'office')?.slice(0, 2), ['mustard-kurti', 'navy-trousers']);
+    assert.deepEqual(first(kurti, clothes, 'festive')?.slice(0, 2), ['mustard-kurti', 'maroon-sharara']);
+  });
+  test('M19: her own version comes first, for that mood only', () => {
+    assert.ok(!partners(whiteShirt, closet, 'office').some((ids: string[]) => ids.includes('maroon-ghagra')));
+    assert.deepEqual(first(whiteShirt, closet, 'office', [hers]), ['white-shirt', 'maroon-ghagra', 'black-flats']);
+    assert.deepEqual(first(whiteShirt, closet, 'casual', [hers])?.[1], 'denim-jeans');
+    assert.deepEqual(readyOutfit(closet, 'office', [], [hers])!.pieces.map((p) => p.id), hers.pieces);
+    assert.match(suggest(whiteShirt, closet, 'office', [], [hers]).owned[0].reason, /^Your own choice\./);
+  });
+  test('M19: it comes first even after she once said no to those two pieces', () => {
+    const no = [{ a: 'maroon-ghagra', b: 'white-shirt', mood: 'office' as const }];
+    assert.equal(first(whiteShirt, closet, 'office', [hers], no)?.[1], 'maroon-ghagra');
+    // Not for me takes "her own" away from it, and then it is gone from the suggestions.
+    assert.equal(first(whiteShirt, closet, 'office', [{ ...hers, byHer: false }], no)?.[1], 'navy-trousers');
+  });
+  test('her version is not suggested while one of its pieces does not fit, or is gone', () => {
+    const tight = closet.map((p) => (p.id === 'maroon-ghagra' ? { ...p, fitsNow: false } : p));
+    assert.equal(first(whiteShirt, tight, 'office', [hers])?.[1], 'navy-trousers');
+    assert.equal(first(whiteShirt, closet.filter((p) => p !== maroonGhagra), 'office', [hers])?.[1], 'navy-trousers');
+  });
+  test('her version of what the app would say is not shown twice', () => {
+    const mine = saved('office', [whiteShirt, navyTrousers, flats], { byHer: true });
+    const looks = rankOutfits(whiteShirt, closet, 'office', [], [mine]).map((o) => o.pieces.map((p) => p.id).join());
+    assert.equal(new Set(looks).size, looks.length);
+  });
+  test('M20: a better new bottom is suggested, and the saved outfit is unchanged', () => {
+    const plain = [kurti, navyTrousers, flats];
+    const mine = [saved('office', [kurti, navyTrousers, flats])];
+    const before = structuredClone(mine);
+    const palazzo = piece('palazzo', 'maroon');
+    assert.equal(first(kurti, plain, 'office', mine)?.[1], 'navy-trousers');
+    assert.equal(first(kurti, [...plain, palazzo], 'office', mine)?.[1], 'maroon-palazzo');
+    assert.deepEqual(mine, before);
+  });
+  test('M26: the best office outfit, worn yesterday, waits behind one not worn this week', () => {
+    const best = first(whiteShirt, closet, 'office')!;
+    assert.equal(best[1], 'navy-trousers');
+    const worn = (...days: number[]) => [saved('office', [whiteShirt, navyTrousers, flats], { worn: days.map(daysAgo) })];
+    for (const day of [1, 7]) {
+      assert.equal(first(whiteShirt, closet, 'office', worn(day))?.[1], 'denim-jeans', `worn ${day} days ago`);
+      assert.equal(readyOutfit(closet, 'office', [], worn(day))!.pieces[1].id, 'denim-jeans', `ready, worn ${day} days ago`);
+    }
+    assert.equal(first(whiteShirt, closet, 'office', worn(8))?.[1], 'navy-trousers');
+  });
+  test('M26: it also waits when she wore it with other shoes, or for another mood', () => {
+    const mine = [saved('casual', [whiteShirt, navyTrousers, piece('sandals', 'brown')], { worn: [daysAgo(2)] })];
+    assert.equal(first(whiteShirt, closet, 'office', mine)?.[1], 'denim-jeans');
+  });
+  test('when all were worn this week, the one worn longest ago comes first', () => {
+    const mine = [
+      saved('office', [whiteShirt, navyTrousers, flats], { worn: [daysAgo(1)] }),
+      saved('office', [whiteShirt, blueJeans, flats], { worn: [daysAgo(3), daysAgo(20)] }),
+    ];
+    const few = [whiteShirt, navyTrousers, blueJeans, flats];
+    assert.equal(first(whiteShirt, few, 'office', mine)?.[1], 'denim-jeans');
+    assert.equal(readyOutfit(few, 'office', [], mine)!.pieces[1].id, 'denim-jeans');
+  });
+  test('what she is wearing today stays on the screen', () => {
+    assert.equal(first(whiteShirt, closet, 'office', [saved('office', [whiteShirt, navyTrousers, flats], { worn: [daysAgo(0)] })])?.[1], 'navy-trousers');
+  });
+  test('a favourite outfit is the ready one under the heart, until Not for me', () => {
+    const loved = saved('casual', [whiteShirt, blueJeans, flats], { favourite: true });
+    assert.deepEqual(readyOutfit(closet, undefined, [], [loved])!.pieces.map((p) => p.id), loved.pieces);
+    assert.equal(readyOutfit(closet, undefined, [{ a: 'denim-jeans', b: 'white-shirt', mood: 'casual' }], [loved]), undefined);
+  });
+  test('the same clothes in the same mood are found again, in any order', () => {
+    assert.equal(findSaved([hers], { mood: 'office', pieces: [flats, whiteShirt, maroonGhagra] }), hers);
+    assert.equal(findSaved([hers], { mood: 'fusion', pieces: [flats, whiteShirt, maroonGhagra] }), undefined);
+    assert.equal(findSaved([hers], { mood: 'office', pieces: [whiteShirt, maroonGhagra] }), undefined);
+  });
+});
+
+describe('swapping pieces', () => {
+  const saree = piece('saree', 'red'), blouse = piece('saree_blouse', 'gold'), juttis = piece('juttis', 'gold'), sandals = piece('sandals', 'brown');
+  const lehenga = piece('lehenga_blouse', 'gold'), dupatta = piece('dupatta', 'red'), tee = piece('tshirt', 'white');
+  const all = [saree, piece('saree', 'teal'), blouse, juttis, sandals, lehenga, dupatta, tee, whiteShirt, kurti, navyTrousers, blueJeans, maroonGhagra];
+  const parts = (pieces: Piece[], kept?: string, closet = all) => Object.fromEntries(swapParts(pieces, 'festive', closet, kept).map(({ area, options }) => [area, options.map((p) => p.id).sort()]));
+
+  test('O4: a saree offers her blouses and footwear, never trousers, skirts or a t-shirt', () => {
+    assert.deepEqual(parts([saree, blouse, juttis]), { upper: ['gold-saree_blouse', 'white-shirt'], footwear: ['brown-sandals', 'gold-juttis'] });
+  });
+  test('a kurti she tapped offers every bottom she owns, and footwear', () => {
+    assert.deepEqual(parts([kurti, navyTrousers], 'mustard-kurti'), { lower: ['denim-jeans', 'maroon-ghagra', 'navy-trousers'], footwear: ['brown-sandals', 'gold-juttis'] });
+  });
+  test('with no piece tapped, the top can change too', () => {
+    assert.ok(parts([kurti, navyTrousers]).upper.includes('white-shirt'));
+  });
+  test('a lehenga also offers dupattas, and a dress only footwear', () => {
+    assert.deepEqual(Object.keys(parts([lehenga, maroonGhagra, juttis])), ['upper', 'lower', 'dupatta', 'footwear']);
+    assert.deepEqual(Object.keys(parts([piece('dress', 'black'), juttis])), ['footwear']);
+  });
+  test('the best match for the mood comes first', () => {
+    assert.equal(swapParts([kurti, navyTrousers], 'festive', all, 'mustard-kurti')[0].options[0].id, 'maroon-ghagra');
+  });
+  test('a piece that does not fit is not offered, unless it is already in the outfit', () => {
+    const closet = all.map((p) => (p === navyTrousers || p === blueJeans ? { ...p, fitsNow: false } : p));
+    assert.deepEqual(parts([kurti, navyTrousers], 'mustard-kurti', closet).lower, ['maroon-ghagra', 'navy-trousers']);
+  });
+  test('says why it works, and nothing when the rules would not pair them', () => {
+    assert.equal(whyTogether([navyTrousers, whiteShirt], 'office'), 'White goes with almost anything.');
+    assert.equal(whyTogether([piece('shorts', 'denim'), kurti], 'casual'), '');
+  });
+});
+
+describe('the day an outfit was worn', () => {
+  const now = new Date(2026, 11, 31, 0, 30); // half past midnight on her phone
+  test('is the date on her phone, not in London', () => {
+    assert.equal(dayOf(now), '2026-12-31');
+  });
+  test('is said in plain words', () => {
+    assert.equal(wornWords(undefined, now), 'Not worn yet');
+    assert.equal(wornWords('2026-12-31', now), 'Worn today');
+    assert.equal(wornWords('2026-12-30', now), 'Worn yesterday');
+    assert.equal(wornWords('2026-12-21', now), 'Worn 21 Dec');
+    assert.equal(wornWords('2025-11-08', now), 'Worn 8 Nov 2025');
   });
 });

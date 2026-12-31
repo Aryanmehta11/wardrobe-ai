@@ -1,4 +1,4 @@
-import { addPieces, button, KURTI, scan, scannerSees } from './scanner';
+import { addPieces, button, KURTI, scan, scannerSees, tab } from './scanner';
 import { expect, googleButton, hoursLater, PICTURE, signIn, test, title, USER_ID } from './backend';
 
 test('a clear photo is saved in one tap and hangs in her closet', async ({ page, backend }) => {
@@ -145,6 +145,7 @@ test('A8: signing out leaves no clothes on the phone', async ({ page }) => {
   await button(page, 'Save to my closet').click();
   await button(page, 'Done').click();
   await expect(button(page, 'Mustard kurti')).toBeVisible();
+  await tab(page, 'Rhea').click();
   await button(page, 'Sign out').click();
   await expect(googleButton(page)).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);

@@ -1,4 +1,5 @@
 import { Area, BLOUSES, Colour, Dressiness, HUES, Kind, KINDS, MIXES, Mood, MOOD_RULES, MOODS, shopColours } from './catalog';
+import { dayOf } from './days';
 
 export interface Piece {
   id: string;
@@ -13,14 +14,28 @@ export interface Piece {
   favourite: boolean;
   fitsNow: boolean;
 }
-export interface Outfit { mood: Mood; pieces: Piece[]; score: number; reason: string; missing: Area[] }
+export interface Outfit { mood: Mood; pieces: Piece[]; score: number; reason: string; missing: Area[]; /** The day in the past week she last wore its two main pieces together. */ worn?: string }
+/** An outfit she saved. */
+export interface SavedOutfit {
+  id: string;
+  name: string | null;
+  mood: Mood;
+  /** Her own version, not one the app suggested. */
+  byHer: boolean;
+  favourite: boolean;
+  /** Ids of its pieces, the two main ones first. */
+  pieces: string[];
+  /** Days she wore it, newest first. */
+  worn: string[];
+}
 export interface Idea { mood: Mood; kind: Kind; colour: Colour; score: number; reason: string; link: string }
 export interface DislikedPair { a: string; b: string; mood: Mood }
 export interface Suggestions { owned: Outfit[]; ideas: Idea[] }
 
 const MATCH = 75;
 const OPTIONS = 3;
-const ORDER: Area[] = ['full', 'upper', 'lower', 'dupatta', 'footwear'];
+/** The parts of an outfit, main ones first. */
+export const ORDER: Area[] = ['full', 'upper', 'lower', 'dupatta', 'footwear'];
 const SAREES: Kind[] = ['saree', 'draped_saree'];
 const KURTAS: Kind[] = ['kurti', 'long_kurta', 'short_kurta'];
 const TOO_SPORTY: Kind[] = ['sneakers', 'sports_shoes', 'slippers', 'boots'];
@@ -29,6 +44,7 @@ const TOO_DRESSY_FOR_SPORTY: Kind[] = ['saree', 'draped_saree', 'anarkali', 'gow
 const area = (p: Piece): Area => KINDS[p.kind].area;
 const indian = (p: Piece) => KINDS[p.kind].origin === 'indian';
 const isSaree = (p: Piece) => SAREES.includes(p.kind);
+export const inOrder = <P extends Piece>(pieces: P[]) => [...pieces].sort((x, y) => ORDER.indexOf(area(x)) - ORDER.indexOf(area(y)));
 const label = (p: Piece) => KINDS[p.kind].label.toLowerCase();
 
 export function moodsFor(piece: Piece): Mood[] {
@@ -41,7 +57,7 @@ export function moodsFor(piece: Piece): Mood[] {
 
 /** Can these two be worn together at all? Colour is scored separately. */
 function goTogether(a: Piece, b: Piece, mood: Mood): boolean {
-  const [first, second] = [a, b].sort((x, y) => ORDER.indexOf(area(x)) - ORDER.indexOf(area(y)));
+  const [first, second] = inOrder([a, b]);
   const shoes = area(second) === 'footwear';
   const mixed = indian(a) !== indian(b);
 
@@ -93,6 +109,52 @@ function scorePair(a: Piece, b: Piece): { score: number; reason: string } {
   return { score, reason: reason.charAt(0).toUpperCase() + reason.slice(1) };
 }
 
+/** How well two pieces match, or 0 when they don't. */
+function matchScore(a: Piece, b: Piece, mood: Mood): number {
+  if (!goTogether(a, b, mood)) return 0;
+  const { score } = scorePair(a, b);
+  return score >= MATCH ? score : 0;
+}
+
+/** Why an outfit works, or '' when the rules wouldn't put its main pieces together. */
+export function whyTogether(pieces: Piece[], mood: Mood): string {
+  const [a, b] = inOrder(pieces);
+  return b && matchScore(a, b, mood) ? reasonFor(a, b, mood) : '';
+}
+
+const mainPair = (ids: string[]) => ids.slice(0, 2).sort().join();
+
+/** When she last wore each main pair, in the 7 days before today. Today is left out, so an outfit stays put while she wears it. */
+function wornLately(saved: SavedOutfit[]): Map<string, string> {
+  const [weekAgo, today] = [dayOf(new Date(), 7), dayOf(new Date())];
+  const last = new Map<string, string>();
+  for (const { pieces, worn } of saved) {
+    for (const day of worn) if (day >= weekAgo && day < today && day > (last.get(mainPair(pieces)) ?? '')) last.set(mainPair(pieces), day);
+  }
+  return last;
+}
+
+/** Marks what she wore this week and moves it to the end, longest ago first. */
+function freshFirst(outfits: Outfit[], saved: SavedOutfit[]): Outfit[] {
+  const last = wornLately(saved);
+  if (!last.size) return outfits;
+  const day = (o: Outfit) => o.worn ?? '';
+  return outfits.map((o) => ({ ...o, worn: last.get(mainPair(o.pieces.map(({ id }) => id))) }))
+    .sort((x, y) => (day(x) < day(y) ? -1 : day(x) > day(y) ? 1 : 0));
+}
+
+/** The saved outfit with exactly these clothes, for this mood. */
+export const findSaved = (saved: SavedOutfit[], { mood, pieces }: Pick<Outfit, 'mood' | 'pieces'>) =>
+  saved.find((o) => o.mood === mood && o.pieces.length === pieces.length && pieces.every(({ id }) => o.pieces.includes(id)));
+
+/** A saved outfit as a suggestion, unless one of its pieces is gone or doesn't fit. */
+function fromSaved({ mood, byHer, pieces: ids }: SavedOutfit, closet: Piece[]): Outfit[] {
+  const pieces = ids.flatMap((id) => closet.find((p) => p.id === id && p.fitsNow) ?? []);
+  if (pieces.length < ids.length) return [];
+  const why = whyTogether(pieces, mood);
+  return [{ mood, pieces, score: 0, missing: [], reason: byHer ? `Your own choice. ${why}`.trim() : why }];
+}
+
 function wantsDupatta(core: Piece[], mood: Mood): boolean {
   const top = core.find((p) => area(p) === 'upper');
   const bottom = core.find((p) => area(p) === 'lower');
@@ -102,25 +164,26 @@ function wantsDupatta(core: Piece[], mood: Mood): boolean {
     && ['sharara', 'salwar', 'churidar'].includes(bottom.kind);
 }
 
-/** Every outfit that includes this piece, best first. Without a mood, everyday moods come before fusion. */
-export function rankOutfits(piece: Piece, closet: Piece[], mood?: Mood, disliked: DislikedPair[] = []): Outfit[] {
-  if (mood) return outfitsInMood(piece, closet, mood, disliked);
+/** Every outfit that includes this piece: her own versions, then best first, then those worn this week. Without a mood, everyday moods come before fusion. */
+export function rankOutfits(piece: Piece, closet: Piece[], mood?: Mood, disliked: DislikedPair[] = [], saved: SavedOutfit[] = []): Outfit[] {
+  const inMood = (m: Mood) => {
+    if (!moodsFor(piece).includes(m)) return [];
+    const mine = saved.filter((o) => o.byHer && o.mood === m && o.pieces.includes(piece.id));
+    const others = outfitsInMood(piece, closet, m, disliked).filter((o) => !findSaved(mine, o));
+    return [...mine.flatMap((o) => fromSaved(o, closet)), ...others];
+  };
+  if (mood) return freshFirst(inMood(mood), saved);
   const seen = new Set<string>();
-  return moodsFor(piece).flatMap((m) => outfitsInMood(piece, closet, m, disliked)).filter((o) => {
+  return freshFirst(moodsFor(piece).flatMap(inMood).filter((o) => {
     const key = o.pieces.map((p) => p.id).join();
     return !seen.has(key) && seen.add(key);
-  });
+  }), saved);
 }
 
 function outfitsInMood(piece: Piece, closet: Piece[], mood: Mood, disliked: DislikedPair[]): Outfit[] {
-  if (!moodsFor(piece).includes(mood)) return [];
   const pool = closet.filter((p) => p.fitsNow && moodsFor(p).includes(mood));
   const no = new Set(disliked.filter((d) => d.mood === mood).flatMap((d) => [`${d.a}|${d.b}`, `${d.b}|${d.a}`]));
-  const match = (a: Piece, b: Piece): number => {
-    if (no.has(`${a.id}|${b.id}`) || !goTogether(a, b, mood)) return 0;
-    const { score } = scorePair(a, b);
-    return score >= MATCH ? score : 0;
-  };
+  const match = (a: Piece, b: Piece) => (no.has(`${a.id}|${b.id}`) ? 0 : matchScore(a, b, mood));
   // The tapped piece is the only choice for its own part of the outfit.
   const of = (a: Area) => (area(piece) === a ? [piece] : pool.filter((p) => area(p) === a));
   const tapped = area(piece);
@@ -188,28 +251,46 @@ function reasonFor(a: Piece, b: Piece, mood: Mood): string {
 }
 
 /** The mood to open a piece with: one she tagged it for if she can, and one she has an outfit for. */
-export function startMood(piece: Piece, closet: Piece[], disliked: DislikedPair[] = []): Mood | undefined {
+export function startMood(piece: Piece, closet: Piece[], disliked: DislikedPair[] = [], saved: SavedOutfit[] = []): Mood | undefined {
   const all = moodsFor(piece);
   const moods = [...all.filter((m) => piece.moods.includes(m)), ...all.filter((m) => !piece.moods.includes(m))];
-  return moods.find((m) => rankOutfits(piece, closet, m, disliked).length) ?? moods[0];
+  return moods.find((m) => rankOutfits(piece, closet, m, disliked, saved).length) ?? moods[0];
 }
 
 const ENOUGH = 5; // comparing every top in a big closet takes a phone seconds
 
-/** One outfit to wear now. Without a mood, one built around a favourite. */
-export function readyOutfit(closet: Piece[], mood?: Mood, disliked: DislikedPair[] = []): Outfit | undefined {
+/** One outfit to wear now, her own version first. Without a mood, a favourite outfit or one built around a favourite piece. */
+export function readyOutfit(closet: Piece[], mood?: Mood, disliked: DislikedPair[] = [], saved: SavedOutfit[] = []): Outfit | undefined {
+  const saidNo = ({ mood: m, pieces: [a, b] }: SavedOutfit) => disliked.some((d) => d.mood === m && [d.a, d.b].includes(a) && [d.a, d.b].includes(b));
+  const mine = saved.filter((o) => (mood ? o.byHer && o.mood === mood : o.favourite && (o.byHer || !saidNo(o)))).flatMap((o) => fromSaved(o, closet));
   const starts = closet.filter((p) => p.fitsNow && (mood ? ['upper', 'full'].includes(area(p)) : p.favourite));
   const found: Outfit[] = [];
   for (const p of starts) {
-    found.push(...rankOutfits(p, closet, mood, disliked).slice(0, 1));
-    if (found.filter((o) => !o.missing.length).length === ENOUGH) break;
+    found.push(...rankOutfits(p, closet, mood, disliked, saved).slice(0, 1));
+    if (found.filter((o) => !o.missing.length && !o.worn).length === ENOUGH) break;
   }
-  return found.sort((x, y) => x.missing.length - y.missing.length || y.score - x.score)[0];
+  found.sort((x, y) => x.missing.length - y.missing.length || y.score - x.score);
+  return freshFirst([...mine, ...found], saved)[0];
+}
+
+/** What she can change in an outfit: each part with her clothes for it, best match first. The piece she tapped stays. */
+export function swapParts<P extends Piece>(pieces: P[], mood: Mood, closet: P[], tapped?: string): { area: Area; options: P[] }[] {
+  const now = inOrder(pieces);
+  const [main, second] = now;
+  const parts: Area[] = area(main) !== 'full' ? ['upper', 'lower', 'footwear'] : isSaree(main) ? ['upper', 'footwear'] : ['footwear'];
+  if (wantsDupatta(now, mood) || now.some((p) => area(p) === 'dupatta')) parts.push('dupatta');
+  const blouse = (k: Kind) => !!(BLOUSES[k] ?? MIXES[k])?.includes('saree');
+  const suits = (p: Piece, other?: Piece) => (moodsFor(p).includes(mood) ? 1000 : 0) + (other ? matchScore(p, other, mood) : 0);
+  return ORDER.filter((a) => parts.includes(a) && !now.some((p) => p.id === tapped && area(p) === a)).map((a) => {
+    const other = area(main) === a ? second : main;
+    const options = closet.filter((p) => area(p) === a && (p.fitsNow || now.some(({ id }) => id === p.id)) && (!isSaree(main) || a !== 'upper' || blouse(p.kind)));
+    return { area: a, options: options.map((p) => ({ p, score: suits(p, other) })).sort((x, y) => y.score - x.score).map(({ p }) => p) };
+  }).filter(({ options }) => options.length);
 }
 
 /** Three options: her best owned outfit first, then ideas to buy in the same mood. */
-export function suggest(piece: Piece, closet: Piece[], mood?: Mood, disliked: DislikedPair[] = []): Suggestions {
-  const owned = rankOutfits(piece, closet, mood, disliked).slice(0, 1);
+export function suggest(piece: Piece, closet: Piece[], mood?: Mood, disliked: DislikedPair[] = [], saved: SavedOutfit[] = []): Suggestions {
+  const owned = rankOutfits(piece, closet, mood, disliked, saved).slice(0, 1);
   const ideaMood = mood ?? owned[0]?.mood ?? moodsFor(piece)[0];
   if (!ideaMood) return { owned, ideas: [] };
   const shown = owned.flatMap((o) => o.pieces.map((p) => p.kind));

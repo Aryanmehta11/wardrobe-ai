@@ -43,7 +43,7 @@ export default function MyClothesScreen({ pieces, notice, removed, onBack, onSca
         sections={sections}
         keyExtractor={([first]) => first.id}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
         renderSectionHeader={({ section }) => (
           <Text role="heading" style={styles.group} maxFontSizeMultiplier={HEADING_MAX_SCALE}>
             {section.title} <Text style={styles.count}>{section.count}</Text>
