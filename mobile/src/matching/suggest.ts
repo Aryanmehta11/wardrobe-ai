@@ -13,6 +13,8 @@ export interface Piece {
   moods: Mood[];
   favourite: boolean;
   fitsNow: boolean;
+  /** The scanner wasn't sure what it is and she hasn't looked yet, so it is never suggested. */
+  needsCheck?: boolean;
 }
 export interface Outfit { mood: Mood; pieces: Piece[]; score: number; reason: string; missing: Area[]; /** The day in the past week she last wore its two main pieces together. */ worn?: string }
 /** An outfit she saved. */
@@ -48,7 +50,7 @@ export const inOrder = <P extends Piece>(pieces: P[]) => [...pieces].sort((x, y)
 const label = (p: Piece) => KINDS[p.kind].label.toLowerCase();
 
 export function moodsFor(piece: Piece): Mood[] {
-  if (area(piece) === 'other') return [];
+  if (area(piece) === 'other' || piece.needsCheck) return [];
   return MOODS.filter((m) => {
     const { kinds, dressiness: [min, max] } = MOOD_RULES[m];
     return piece.moods.includes(m) || (kinds.includes(piece.kind) && piece.dressiness >= min && piece.dressiness <= max);
@@ -283,7 +285,7 @@ export function swapParts<P extends Piece>(pieces: P[], mood: Mood, closet: P[],
   const suits = (p: Piece, other?: Piece) => (moodsFor(p).includes(mood) ? 1000 : 0) + (other ? matchScore(p, other, mood) : 0);
   return ORDER.filter((a) => parts.includes(a) && !now.some((p) => p.id === tapped && area(p) === a)).map((a) => {
     const other = area(main) === a ? second : main;
-    const options = closet.filter((p) => area(p) === a && (p.fitsNow || now.some(({ id }) => id === p.id)) && (!isSaree(main) || a !== 'upper' || blouse(p.kind)));
+    const options = closet.filter((p) => area(p) === a && !p.needsCheck && (p.fitsNow || now.some(({ id }) => id === p.id)) && (!isSaree(main) || a !== 'upper' || blouse(p.kind)));
     return { area: a, options: options.map((p) => ({ p, score: suits(p, other) })).sort((x, y) => y.score - x.score).map(({ p }) => p) };
   }).filter(({ options }) => options.length);
 }

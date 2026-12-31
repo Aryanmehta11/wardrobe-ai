@@ -33,7 +33,7 @@ const goToo = (usedIn: number | null) =>
 export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite, onFits, onFix, onPhoto, onMatch, onRemove }: Props) {
   const insets = useSafeAreaInsets();
   const [asking, setAsking] = useState(false);
-  const { kind, moods, favourite, fitsNow } = piece;
+  const { kind, moods, favourite, fitsNow, needsCheck } = piece;
   const wearFor = moods.join(', ');
   return (
     <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}>
@@ -53,7 +53,7 @@ export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite
       <View style={styles.details}>
         <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(piece)}</Text>
         <View aria-live="polite" collapsable={false}>
-          {!fitsNow ? <Text style={styles.text}>Paused: not suggested until it fits again.</Text> : wearFor !== '' && <Text style={styles.text}>For {wearFor}</Text>}
+          {needsCheck ? <Text style={styles.text}>Not suggested until you check its details.</Text> : !fitsNow ? <Text style={styles.text}>Paused: not suggested until it fits again.</Text> : wearFor !== '' && <Text style={styles.text}>For {wearFor}</Text>}
         </View>
         <View aria-live="assertive" collapsable={false}>{notice !== '' && <Text style={styles.message}>{notice}</Text>}</View>
       </View>
@@ -71,6 +71,7 @@ export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite
           {kind !== 'swimwear' && <Row icon="camera" label="Take a new photo" onPress={onPhoto} />}
           <Row icon="hanger" label="Doesn't fit right now" on={!fitsNow} onPress={onFits} />
           <Row icon="bin" label="I don't have this anymore" onPress={() => setAsking(true)} />
+          {needsCheck && <View style={styles.main}><Button kind="main" label="Check the details" onPress={onFix} /></View>}
           {canMatch(piece) && <View style={styles.main}><Button kind="main" label="See what goes with it" onPress={onMatch} /></View>}
         </View>
       )}

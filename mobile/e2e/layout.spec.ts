@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Scan } from '../src/scan/result';
-import { expect, googleButton, hoursLater, signIn, test, title } from './backend';
+import { expect, googleButton, hoursLater, signIn, test, title, USER_ID } from './backend';
 import { addOutfit, addPieces, button, choosePhoto, KURTI, scan, seeAll, tab } from './scanner';
 
 declare global {
@@ -176,6 +176,37 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await check('my-clothes-removed');
       await button(page, 'Back').click();
       await check('home-removed');
+
+      // Four photos at once: one ready, one unsure, one too dark, one still being looked at.
+      await page.evaluate(([sure, unsure, dark]) => {
+        let seen = 0;
+        window.testScan = () => new Promise((done) => (++seen < 4 ? done([sure, unsure, dark][seen - 1]) : (window.finishScan = () => done(sure))));
+      }, [{ ...KURTI, kinds: ['formal_shoes'] }, { ...KURTI, kinds: ['blouse_top'], colours: ['white'], sure: false }, { ...KURTI, problem: 'dark' }] as Scan[]);
+      await button(page, 'Scan').filter({ visible: true }).click();
+      await choosePhoto(page, 4);
+      await expect(button(page, 'Photo 3, Too dark, retake')).toBeVisible();
+      await expect(title(page, '4 photos added')).toBeVisible();
+      await check('photos');
+      await button(page, 'Back').click();
+      await expect(page.getByText('Still adding 1 photo. 1 photo needs another look. 1 piece to check.')).toBeVisible();
+      await check('home-photos');
+      await button(page, 'See your photos').click();
+      backend.failSaves = ['item'];
+      await page.evaluate(() => window.finishScan!());
+      await expect(button(page, 'Try again')).toBeVisible();
+      await check('photos-not-saved');
+      await button(page, 'White blouse top, Please check').click();
+      await check('photos-check');
+      await button(page, 'Cancel').click();
+      await button(page, 'See my clothes').click();
+      await button(page, 'White blouse top').click();
+      await expect(button(page, 'Check the details')).toBeVisible();
+      await check('piece-to-check');
+      await button(page, 'Back').click();
+      await tab(page, 'You').click();
+      await expect(page.getByText("2 photos aren't saved yet")).toBeVisible();
+      await check('profile-waiting');
+      await page.evaluate((key) => localStorage.removeItem(key), `photos-${USER_ID}`);
 
       // A long name with a day last year, an outfit with no name, and a saree.
       const [ghagra, shirt, trousers, flats, saree] = [...backend.items.keys()];

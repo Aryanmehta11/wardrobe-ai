@@ -121,10 +121,10 @@ test('N1: closing a scan that is still running goes back to the camera, and its 
   await scan(page);
   await expect(says(page, 'Looking at your photo…')).toBeVisible();
   await button(page, 'Close').click();
-  await expect(button(page, 'Gallery')).toBeVisible();
+  await expect(button(page, 'Gallery, up to 10')).toBeVisible();
   await page.evaluate(() => window.finishScan!());
   await page.waitForTimeout(300);
-  await expect(button(page, 'Gallery')).toBeVisible();
+  await expect(button(page, 'Gallery, up to 10')).toBeVisible();
   await button(page, 'Close').click();
   await expect(page.getByText(/waiting to be saved/)).toHaveCount(0);
   await scan(page);

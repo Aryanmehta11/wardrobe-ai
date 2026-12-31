@@ -6,6 +6,8 @@ export interface Scan {
   /** Up to three guesses each, best first. */
   kinds: Kind[];
   colours: Colour[];
+  /** Whether the first guesses are clear enough to save without asking her. */
+  sure: boolean;
   /** The garment on a transparent background, as a WebP data address. */
   cutout: string | null;
 }

@@ -122,10 +122,10 @@ export async function scan(uri: string): Promise<Scan> {
   const [width, height] = [Math.round(original.width() * scale), Math.round(original.height() * scale)];
   const photo = fit(original.makeNonTextureImage() ?? original, width, height, Skia.XYWHRect(0, 0, width, height));
   original.dispose();
-  const { clothing, kinds, colours } = await nameIt(photo, names);
+  const { clothing, kinds, colours, sure } = await nameIt(photo, names);
   const seen = pixels(fit(photo, 32, 32, Skia.XYWHRect(0, 0, 32, 32)));
   const brightness = seen.reduce((sum, v, i) => (i % 4 < 3 ? sum + v : sum), 0) / (32 * 32 * 3);
   const picture = await cutOut(photo, cutout);
   const problem = brightness < TOO_DARK ? 'dark' : !clothing || !picture ? 'nothing' : null;
-  return { problem, kinds, colours, cutout: picture };
+  return { problem, kinds, colours, sure, cutout: picture };
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import type { Piece } from '../closet';
 import type { Draft } from '../scan/draft';
@@ -10,6 +10,7 @@ import GoesWithScreen from './GoesWithScreen';
 import HomeScreen from './HomeScreen';
 import MyClothesScreen from './MyClothesScreen';
 import OutfitScreen from './OutfitScreen';
+import PhotosScreen, { photoNews, tilesOf } from './PhotosScreen';
 import PieceScreen from './PieceScreen';
 import ProblemScreen from './ProblemScreen';
 import ProfileScreen from './ProfileScreen';
@@ -24,6 +25,9 @@ export default function Closet({ userId, name, onSignOut }: Props) {
   const closet = useCloset(userId);
   const { pieces, disliked, outfits, saved, wishes, step, list, draft, notice } = closet;
   const clothes = Array.isArray(pieces) ? pieces : null;
+  const { photos, working, said } = closet.photos;
+  const tiles = useMemo(() => tilesOf(photos, clothes ?? []), [photos, clothes]);
+  const unfinished = photos.filter(({ state }) => state !== 'saved').length;
   const wished = Array.isArray(wishes) ? wishes : [];
   const pieceId = 'id' in step ? step.id : undefined;
   const piece = pieceId ? clothes?.find(({ id }) => id === pieceId) : undefined;
@@ -42,10 +46,12 @@ export default function Closet({ userId, name, onSignOut }: Props) {
           disliked={disliked}
           saved={saved}
           waiting={draft}
+          photoNews={photoNews(tiles, working)}
           notice={notice}
           removed={closet.removed}
           onScan={() => closet.openCamera()}
           onContinue={closet.check}
+          onPhotos={() => closet.showList('photos')}
           onOpen={closet.open}
           onSeeAll={closet.seeAll}
           onDislike={closet.dislike}
@@ -63,6 +69,23 @@ export default function Closet({ userId, name, onSignOut }: Props) {
             onScan={() => closet.openCamera()}
             onOpen={closet.open}
             onUndo={closet.undoRemove}
+          />
+        </View>
+      )}
+      {list === 'photos' && (
+        <View style={shown('photos')}>
+          <PhotosScreen
+            tiles={tiles}
+            added={photos.length > 0}
+            working={working}
+            said={said}
+            onBack={closet.goHome}
+            onOpen={closet.open}
+            onCheck={({ id }) => closet.fix(id, true)}
+            onProblem={(photo) => void closet.openPhoto(photo)}
+            onRetry={closet.photos.retry}
+            onMore={() => closet.openCamera()}
+            onSeeAll={closet.seeAll}
           />
         </View>
       )}
@@ -85,7 +108,7 @@ export default function Closet({ userId, name, onSignOut }: Props) {
       {step.at === 'profile' && (
         <ProfileScreen
           name={name}
-          waiting={!!draft}
+          waiting={unfinished + (draft ? 1 : 0)}
           deleting={step.deleting}
           said={step.said ?? ''}
           onSignOut={onSignOut}
@@ -94,7 +117,7 @@ export default function Closet({ userId, name, onSignOut }: Props) {
         />
       )}
       {/* No way out while her account is being deleted, so she always sees how it ended. */}
-      {at === list && list !== 'wishlist' && !(step.at === 'profile' && step.deleting === 'busy') && <Tabs list={list} name={name} onShow={closet.showList} />}
+      {at === list && list !== 'wishlist' && list !== 'photos' && !(step.at === 'profile' && step.deleting === 'busy') && <Tabs list={list} name={name} onShow={closet.showList} />}
       {step.at === 'outfit' && at === 'outfit' && clothes && (
         <OutfitScreen
           key={step.savedId ?? 'suggestion'}
@@ -115,6 +138,7 @@ export default function Closet({ userId, name, onSignOut }: Props) {
           title={step.id ? 'New photo' : 'Add clothes'}
           scanning={step.at === 'scanning'}
           onPhoto={(photo) => void (step.id ? closet.readAgain(photo, step.id) : closet.read(photo))}
+          onPhotos={step.id ? undefined : closet.usePicked}
           onClose={() => (step.at === 'scanning' ? closet.stopScan(step.id) : step.id ? closet.showDetails(step.id) : closet.leave())}
         />
       )}
@@ -174,17 +198,31 @@ export default function Closet({ userId, name, onSignOut }: Props) {
         />
       )}
       {step.at === 'fix' && piece && (
-        <Fix piece={piece} saving={closet.saving} onSave={(changed) => closet.saveFix(piece, changed)} onCancel={() => closet.showDetails(piece.id)} />
+        <Fix
+          piece={piece}
+          guesses={photos.find(({ id }) => id === piece.id)?.guesses}
+          saving={closet.saving}
+          onSave={(changed, scanned) => closet.saveFix(piece, changed, scanned, step.checking)}
+          onCancel={() => (step.checking ? closet.leave() : closet.showDetails(piece.id))}
+        />
       )}
     </View>
   );
 }
 
-type FixProps = { piece: Piece; saving: 'idle' | 'busy' | 'failed'; onSave: (changed: Draft) => void; onCancel: () => void };
+type FixProps = {
+  piece: Piece;
+  /** The scanner's guesses, for a piece from one of the photos she just added. */
+  guesses?: Pick<Draft, 'kinds' | 'colours'>;
+  saving: 'idle' | 'busy' | 'failed';
+  onSave: (changed: Draft, scanned: boolean) => void;
+  onCancel: () => void;
+};
 
 /** The same questions as after a scan, with her saved answers filled in. */
-function Fix({ piece, saving, onSave, onCancel }: FixProps) {
-  const { id, kind, colour, patterned, accents, dressiness, moods, photo, photoPath } = piece;
-  const [draft, setDraft] = useState<Draft>({ id, kind, colour, patterned, accent: accents[0] ?? null, dressiness, moods, cutout: photo, kinds: [kind], colours: [colour], seconds: 0 });
-  return <CheckScreen saved draft={draft} photoPath={photoPath ?? undefined} saving={saving} onChange={setDraft} onSave={() => onSave(draft)} onOther={onCancel} />;
+function Fix({ piece, guesses, saving, onSave, onCancel }: FixProps) {
+  const { id, kind, colour, patterned, accents, dressiness, moods, photo, photoPath, needsCheck } = piece;
+  const [draft, setDraft] = useState<Draft>({ id, kind, colour, patterned, accent: accents[0] ?? null, dressiness, moods, cutout: photo, kinds: [kind], colours: [colour], seconds: 0, ...guesses });
+  // A piece still to be checked is saved with the scanner's first guesses.
+  return <CheckScreen saved checking={needsCheck} draft={draft} photoPath={photoPath ?? undefined} saving={saving} onChange={setDraft} onSave={() => onSave(draft, !!guesses || !!needsCheck)} onOther={onCancel} />;
 }

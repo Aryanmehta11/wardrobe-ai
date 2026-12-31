@@ -11,8 +11,8 @@ const PHOTOS = { idle: 'Save my photos to this phone', busy: 'Saving your photos
 
 type Props = {
   name: string;
-  /** A scanned piece that isn't saved yet; signing out erases it. */
-  waiting: boolean;
+  /** How many scanned pieces and photos aren't saved yet; signing out erases them. */
+  waiting: number;
   deleting?: 'asking' | 'busy';
   /** How deleting her account ended, when it didn't finish. */
   said: string;
@@ -46,8 +46,8 @@ export default function ProfileScreen({ name, waiting, deleting, said, onSignOut
           </View>
         </View>
         <View style={styles.note}>
-          <Text style={styles.noteTitle}>{waiting ? "One piece isn't saved yet" : 'Your closet is backed up'}</Text>
-          <Text style={styles.text}>{waiting ? 'Finish adding it in Closet first. Signing out throws it away.' : 'Sign in on a new phone and everything is there.'}</Text>
+          <Text style={styles.noteTitle}>{waiting > 1 ? `${waiting} photos aren't saved yet` : waiting ? "One piece isn't saved yet" : 'Your closet is backed up'}</Text>
+          <Text style={styles.text}>{waiting ? `Finish adding ${waiting > 1 ? 'them' : 'it'} in Closet first. Signing out throws ${waiting > 1 ? 'them' : 'it'} away.` : 'Sign in on a new phone and everything is there.'}</Text>
         </View>
         {/* On a View, because Android ignores aria-live on Text, and drops a View that does nothing else unless told not to. */}
         <View aria-live="polite" collapsable={false} style={words === '' && { marginTop: -22 }}>{words !== '' && <Text style={styles.message}>{words}</Text>}</View>

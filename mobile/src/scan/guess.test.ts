@@ -10,11 +10,20 @@ const tiny: Words = { names: ['kurti', 'saree', 'nothing', 'red'], vectors };
 
 test('puts the closest kinds and colours first', () => {
   const found = guess(Float32Array.of(0.2, 0.9, 0.1, 0.3), tiny);
-  assert.deepEqual(found, { clothing: true, kinds: ['saree', 'kurti'], colours: ['red'] });
+  assert.deepEqual(found, { clothing: true, kinds: ['saree', 'kurti'], colours: ['red'], sure: true });
 });
 
 test('says so when the photo is closer to something that is not clothing', () => {
   assert.equal(guess(Float32Array.of(0.2, 0.3, 0.9, 0), tiny).clothing, false);
+});
+
+test('is sure only when the first kind and the first colour are both well ahead', () => {
+  const colourful: Words = { ...tiny, names: ['kurti', 'saree', 'navy', 'red'] };
+  const sure = (...photo: number[]) => guess(Float32Array.from(photo), colourful).sure;
+  assert.equal(sure(0.9, 0.8, 0.2, 0.3), true);
+  assert.equal(sure(0.9, 0.89, 0.2, 0.3), false); // two kinds too close
+  assert.equal(sure(0.9, 0.8, 0.3, 0.305), false); // two colours too close
+  assert.equal(sure(9, 8.9, 2, 3), false); // a bigger vector is not a surer one
 });
 
 test('offers three guesses at most', () => {

@@ -3,6 +3,7 @@ import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAppActive, onReturnLink, returnAddress } from './platform';
+import { forgetPhotos } from './scan/waiting';
 import { phone, SESSION_KEY, supabase, SUPABASE_KEY, SUPABASE_URL, timedFetch } from './supabase';
 
 /** Who used this phone last. Kept when a session ends, erased when she signs out. */
@@ -106,6 +107,7 @@ export function useSession() {
     phone.locked = true;
     try {
       await phone.clear();
+      forgetPhotos();
       await Image.clearDiskCache(); // her clothes photos
     } catch (error) {
       phone.locked = false;

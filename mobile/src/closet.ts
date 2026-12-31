@@ -32,7 +32,7 @@ const patternOf = ({ patterned, accent }: Pick<Draft, 'patterned' | 'accent'>) =
 export async function listPieces(): Promise<Piece[]> {
   const { data, error } = await supabase
     .from('items')
-    .select('id, kind, main_colour, accent_colour, pattern, dressiness, occasions, is_favourite, fits_now, photo_path')
+    .select('id, kind, main_colour, accent_colour, pattern, dressiness, occasions, is_favourite, fits_now, needs_check, photo_path')
     .is('removed_at', null)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -40,9 +40,9 @@ export async function listPieces(): Promise<Piece[]> {
   const signed = paths.length ? await supabase.storage.from(PHOTOS).createSignedUrls(paths, HOUR) : { data: [], error: null };
   if (signed.error) throw signed.error;
   const addresses = new Map(signed.data.map(({ path, signedUrl }) => [path, signedUrl]));
-  return data.map(({ id, kind, main_colour, accent_colour, pattern, dressiness, occasions, is_favourite, fits_now, photo_path }) => ({
+  return data.map(({ id, kind, main_colour, accent_colour, pattern, dressiness, occasions, is_favourite, fits_now, needs_check, photo_path }) => ({
     id, kind, colour: main_colour, accents: accent_colour ? [accent_colour] : [], patterned: pattern === 'patterned', dressiness, moods: occasions,
-    favourite: is_favourite, fitsNow: fits_now, photoPath: photo_path, photo: addresses.get(photo_path) ?? null,
+    favourite: is_favourite, fitsNow: fits_now, needsCheck: needs_check, photoPath: photo_path, photo: addresses.get(photo_path) ?? null,
   }));
 }
 
@@ -54,13 +54,20 @@ export async function updatePiece(
   if (error) throw error;
 }
 
-/** Saves her answers from the Fix screen. */
-export async function fixPiece({ id, photoPath }: Piece, draft: Draft) {
+/** Notes where she corrected the scanner. It only helps us improve it, so nothing waits for this. */
+async function noteCorrections(draft: Draft) {
+  const rows = correctionsOf(draft).map((row) => ({ ...row, item_id: draft.id }));
+  if (rows.length) await supabase.from('scan_corrections').upsert(rows, { onConflict: 'user_id,item_id,field' });
+}
+
+/** Saves her answers from the Fix screen. `scanned` means the draft still holds the scanner's own guesses. */
+export async function fixPiece({ id, photoPath }: Piece, draft: Draft, scanned: boolean) {
   const { kind, colour, dressiness, moods } = draft;
   const forget = kind === 'swimwear' && photoPath;
-  const changes = { kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, ...(forget && { photo_path: null }) };
+  const changes = { kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, needs_check: false, ...(forget && { photo_path: null }) };
   const { error } = await supabase.from('items').update(changes).eq('id', id);
   if (error) throw error;
+  if (scanned) void noteCorrections(draft).catch(() => {});
   if (forget) await supabase.storage.from(PHOTOS).remove([forget]);
 }
 
@@ -184,7 +191,7 @@ export async function replacePhoto({ id, photoPath }: Piece, path: string, cutou
 }
 
 /** Safe to repeat: after a dropped connection, a second try overwrites the first instead of adding a copy. */
-export async function savePiece(userId: string, draft: Draft): Promise<Piece> {
+export async function savePiece(userId: string, draft: Draft, needsCheck = false): Promise<Piece> {
   const { id, kind, colour, patterned, accent, kinds, dressiness, moods, seconds } = draft;
   const cutout = kind === 'swimwear' ? null : draft.cutout; // private: noted by name and colour only
   let photo_path: string | null = null;
@@ -192,17 +199,16 @@ export async function savePiece(userId: string, draft: Draft): Promise<Piece> {
     photo_path = `${userId}/${id}.webp`;
     await upload(photo_path, cutout);
   }
-  const { error } = await supabase.from('items').upsert({ id, kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, photo_path });
+  const { error } = await supabase.from('items').upsert({ id, kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, photo_path, needs_check: needsCheck });
   if (error) throw error;
 
   // These only help us improve the scanner, so the piece counts as saved without them.
-  const corrections = correctionsOf(draft).map((row) => ({ ...row, item_id: id }));
   void Promise.all([
-    corrections.length ? supabase.from('scan_corrections').upsert(corrections, { onConflict: 'user_id,item_id,field' }) : null,
+    noteCorrections(draft),
     supabase.from('scan_log').upsert({ id, result: kinds.length ? 'saved' : 'by hand', seconds }, { ignoreDuplicates: true }),
   ]).catch(() => {});
   return {
     id, kind: kind!, colour: colour!, accents: patterned && accent ? [accent] : [], patterned, dressiness, moods,
-    favourite: false, fitsNow: true, photoPath: photo_path, photo: cutout,
+    favourite: false, fitsNow: true, needsCheck, photoPath: photo_path, photo: cutout,
   };
 }

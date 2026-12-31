@@ -14,9 +14,9 @@ const DRESSY: [Dressiness, string][] = [[1, 'Simple'], [2, 'Dressy'], [3, 'Heavy
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
 const ALL_COLOURS = Object.keys(SWATCH) as Colour[];
 
-type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; photoPath?: string };
+type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; /** The scanner wasn't sure, so saving also says it is right. */ checking?: boolean; photoPath?: string };
 
-export default function CheckScreen({ draft, saving, onChange, onSave, onOther, saved = false, photoPath }: Props) {
+export default function CheckScreen({ draft, saving, onChange, onSave, onOther, saved = false, checking = false, photoPath }: Props) {
   const insets = useSafeAreaInsets();
   const { kind, colour, kinds, colours, patterned, accent, dressiness, moods, cutout } = draft;
   const [allKinds, setAllKinds] = useState(!kinds.length);
@@ -79,7 +79,7 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onOther, 
           {saving === 'failed' && <Text style={styles.message}>It isn't saved yet. Check your internet and try again.</Text>}
         </View>
         {kind && colour ? (
-          <Button kind="main" label={saving === 'busy' ? 'Saving…' : saved ? 'Save changes' : 'Save to my closet'} busy={saving === 'busy'} onPress={onSave} />
+          <Button kind="main" label={saving === 'busy' ? 'Saving…' : checking ? 'Save details' : saved ? 'Save changes' : 'Save to my closet'} busy={saving === 'busy'} onPress={onSave} />
         ) : (
           <Text style={styles.missing}>Choose the kind and colour to save it.</Text>
         )}

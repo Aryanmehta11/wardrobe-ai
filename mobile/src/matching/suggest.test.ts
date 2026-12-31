@@ -336,6 +336,14 @@ describe('her choices', () => {
   test('a piece that does not fit right now is never suggested', () => {
     assert.deepEqual(partners(whiteShirt, [{ ...blueJeans, fitsNow: false }, navyTrousers], 'office'), [['navy-trousers']]);
   });
+  test('B12: a piece the scanner was unsure about is never suggested or offered until she checks it', () => {
+    const unsure = { ...navyTrousers, needsCheck: true };
+    assert.deepEqual(partners(whiteShirt, [unsure, blueJeans], 'office'), [['denim-jeans']]);
+    assert.equal(readyOutfit([whiteShirt, unsure], 'office'), undefined);
+    assert.deepEqual(moodsFor(unsure), []);
+    assert.deepEqual(swapParts([whiteShirt, blueJeans], 'office', [whiteShirt, blueJeans, unsure])[1].options.map((p) => p.id), ['denim-jeans']);
+    assert.deepEqual(partners(whiteShirt, [{ ...unsure, needsCheck: false }], 'office'), [['navy-trousers']]);
+  });
 });
 
 test('a big closet answers fast enough to feel instant', () => {

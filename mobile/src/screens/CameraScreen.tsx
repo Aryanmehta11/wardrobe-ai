@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloseIcon } from '../components/Art';
 import Button from '../components/Button';
 import { color, font, HEADING_MAX_SCALE } from '../look';
+import { AT_ONCE } from '../usePhotos';
 
-type Props = { title: string; scanning: boolean; onPhoto: (uri: string) => void; onClose: () => void };
+type Props = { title: string; scanning: boolean; onPhoto: (uri: string) => void; /** Given only when she can add more than one from her gallery. */ onPhotos?: (uris: string[]) => void; onClose: () => void };
 
-export default function CameraScreen({ title, scanning, onPhoto, onClose }: Props) {
+export default function CameraScreen({ title, scanning, onPhoto, onPhotos, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [permission, askPermission] = useCameraPermissions();
@@ -26,8 +27,10 @@ export default function CameraScreen({ title, scanning, onPhoto, onClose }: Prop
   };
   const choose = async () => {
     try {
-      const { assets } = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images' });
-      if (assets) onPhoto(assets[0].uri);
+      const { assets } = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', ...(onPhotos && { allowsMultipleSelection: true, selectionLimit: AT_ONCE }) });
+      if (!assets) return;
+      if (onPhotos) onPhotos(assets.map(({ uri }) => uri));
+      else onPhoto(assets[0].uri);
     } catch {
       setMessage("That photo couldn't be opened, so please choose another.");
     }
@@ -63,7 +66,7 @@ export default function CameraScreen({ title, scanning, onPhoto, onClose }: Prop
         </Text>
       </View>
       <View style={styles.bottom}>
-        <View style={styles.side}>{!scanning && <Button kind="onDark" label="Gallery" onPress={choose} />}</View>
+        <View style={styles.side}>{!scanning && <Button kind="onDark" label={onPhotos ? `Gallery, up to ${AT_ONCE}` : 'Gallery'} onPress={choose} />}</View>
         {permission?.granted && !scanning && (
           <Pressable role="button" aria-label="Take photo" onPress={take} style={styles.shutter}>
             <View style={styles.shutterInside} />

@@ -10,21 +10,22 @@ import type { Mood } from './matching/catalog';
 import { dayOf } from './matching/days';
 import { findSaved, inOrder, type DislikedPair, type Outfit, type SavedOutfit } from './matching/suggest';
 import { onAppActive } from './platform';
-import { startDraft, type Draft } from './scan/draft';
+import { pieceName, startDraft, type Draft } from './scan/draft';
 import type { Scan } from './scan/result';
 import { loadScanner, scan } from './scan/scanner';
 import { phone } from './supabase';
 import { useKept } from './useKept';
+import { usePhotos, type AddedPhoto } from './usePhotos';
 
 /** Clothes for one mood, on their way to being saved or worn. */
 export type Look = { mood: Mood; pieces: Piece[]; /** She chose the pieces herself. */ byHer?: boolean };
 
-/** The screens she goes back to: the tabs, all her clothes, and the wishlist. */
-export type List = 'closet' | 'clothes' | 'outfits' | 'wishlist' | 'profile';
+/** The screens she goes back to: the tabs, all her clothes, the photos she added, and the wishlist. */
+export type List = 'closet' | 'clothes' | 'photos' | 'outfits' | 'wishlist' | 'profile';
 
 // The camera steps carry an id when the photo is for a piece she already has.
 export type Step =
-  | { at: 'closet' | 'clothes' | 'wishlist' }
+  | { at: 'closet' | 'clothes' | 'photos' | 'wishlist' }
   | { at: 'profile'; /** On the way to deleting her account. */ deleting?: 'asking' | 'busy'; said?: string }
   | { at: 'outfits'; said?: string }
   | { at: 'outfit'; start: Look; /** The piece she came from, which stays. */ tapped?: string; /** Set when she is changing an outfit she saved. */ savedId?: string; back: Step }
@@ -35,7 +36,7 @@ export type Step =
   | { at: 'saved'; piece: Piece }
   | { at: 'goes with'; id: string; mood?: Mood }
   | { at: 'piece'; id: string; said?: string }
-  | { at: 'fix'; id: string };
+  | { at: 'fix'; id: string; /** She came straight from her photos, and goes back there. */ checking?: boolean };
 
 /** Everything between opening the closet and saving a piece. */
 export function useCloset(userId: string) {
@@ -49,6 +50,8 @@ export function useCloset(userId: string) {
   const { rows: outfits, old: outfitsOld, load: loadOutfits, change: changeOutfits } = useKept(`outfits-${userId}`, listOutfits);
   const { rows: wishes, old: wishesOld, load: loadWishes, change: changeWishes } = useKept(`wishlist-${userId}`, listWishes);
   const [step, setStep] = useState<Step>({ at: 'closet' });
+  const stepNow = useRef(step); // for when an answer arrives and she may have moved on
+  stepNow.current = step;
   /** Which list of clothes she came from, and goes back to. */
   const [list, setList] = useState<List>('closet');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -58,9 +61,14 @@ export function useCloset(userId: string) {
   const [notice, setNotice] = useState('');
   const [removed, setRemoved] = useState<Piece | null>(null);
 
+  const arrived = useRef(0);
   const reload = useCallback(async () => {
     try {
-      const latest = await listPieces();
+      let latest, before;
+      do { // a list asked for before one of her photos was saved would hide that piece again
+        before = arrived.current;
+        latest = await listPieces();
+      } while (before !== arrived.current);
       setPieces(latest);
       setNotice('');
       await phone.setItem(PIECES_KEY, JSON.stringify(latest));
@@ -122,11 +130,12 @@ export function useCloset(userId: string) {
   const scanRun = useRef(0);
   const lastScan = useRef<Promise<unknown>>(Promise.resolve());
   /** Scans one photo at a time, because two at once could use up the phone's memory. */
-  const startScan = useCallback((photo: string) => {
+  const inTurn = useCallback((photo: string) => {
     const seen = lastScan.current.catch(() => {}).then(() => scan(photo));
     lastScan.current = seen;
-    return { run: ++scanRun.current, seen };
+    return seen;
   }, []);
+  const startScan = useCallback((photo: string) => ({ run: ++scanRun.current, seen: inTurn(photo) }), [inTurn]);
   /** Back to the camera. The answer to the photo she left is dropped. */
   const stopScan = useCallback((id?: string) => {
     scanRun.current++;
@@ -144,23 +153,38 @@ export function useCloset(userId: string) {
     else setStep({ at: 'new photo', id, cutout, path: `${userId}/${id}-${Date.now()}.webp` });
   }, [userId, startScan]);
 
+  /** True once there is a draft of it. */
   const read = useCallback(async (photo: string) => {
     setStep({ at: 'scanning' });
     const { run, seen: answer } = startScan(photo);
     const started = Date.now();
     try {
       const { problem, ...seen } = await answer;
-      if (run !== scanRun.current) return;
+      if (run !== scanRun.current) return false;
       const seconds = (Date.now() - started) / 1000;
       // She can still use an unclear photo, but then the guesses are worth nothing.
-      keep(startDraft(randomUUID(), { ...seen, ...(problem && { kinds: [], colours: [] }), seconds }));
+      const { kinds, colours, cutout } = seen;
+      keep(startDraft(randomUUID(), { cutout, seconds, ...(problem ? { kinds: [], colours: [] } : { kinds, colours }) }));
       setStep(problem ? { at: 'problem', why: problem } : { at: 'check' });
     } catch {
-      if (run !== scanRun.current) return;
+      if (run !== scanRun.current) return false;
       keep(startDraft(randomUUID(), { kinds: [], colours: [], cutout: null, seconds: 0 }));
       setStep({ at: 'problem', why: 'failed' });
     }
+    return true;
   }, [keep, startScan]);
+
+  /** Shows a piece the server has just confirmed. */
+  const showSaved = useCallback((piece: Piece) => setPieces((shown) => (Array.isArray(shown) ? [piece, ...shown.filter(({ id }) => id !== piece.id)] : shown)), []);
+  const photos = usePhotos(userId, {
+    scan: inTurn,
+    find: (id) => (Array.isArray(pieces) ? pieces.find((p) => p.id === id) : undefined),
+    onSaved: (piece) => {
+      arrived.current++;
+      showSaved(piece);
+    },
+    onDone: () => void reload(),
+  });
 
   const save = useCallback(async () => {
     if (!draft || saving === 'busy') return;
@@ -174,11 +198,11 @@ export function useCloset(userId: string) {
     }
     setSaving('idle');
     // Shown at once, so she can open its outfit before the whole closet has loaded again.
-    setPieces((shown) => (Array.isArray(shown) ? [piece, ...shown.filter(({ id }) => id !== piece.id)] : shown));
+    showSaved(piece);
     setStep({ at: 'saved', piece });
     keep(null);
     void reload();
-  }, [draft, saving, userId, keep, reload]);
+  }, [draft, saving, userId, keep, reload, showSaved]);
 
   /** Changes a saved piece. True once it is saved. */
   const update = useCallback(async (id: string, changes: Parameters<typeof updatePiece>[1]) => {
@@ -260,7 +284,10 @@ export function useCloset(userId: string) {
       return NOT_SAVED;
     }
     await changeOutfits((shown) => shown.filter((o) => o.id !== id));
-    setStep((now) => (now.at === 'outfit' ? { at: 'outfits', said: 'Outfit deleted. The clothes are still in your closet.' } : now));
+    if (stepNow.current.at === 'outfit') {
+      setList('outfits'); // she may have opened it from a piece
+      setStep({ at: 'outfits', said: 'Outfit deleted. The clothes are still in your closet.' });
+    }
     return '';
   }, [changeOutfits]);
 
@@ -280,6 +307,7 @@ export function useCloset(userId: string) {
   /** Photos first, then the account, then this phone. If any of it fails she stays signed in and can try again. */
   const deleteAccount = useCallback(async (clearPhone: () => Promise<void>) => {
     setStep({ at: 'profile', deleting: 'busy' });
+    await photos.pause();
     let started = false;
     try {
       await deletePhotos(userId, () => (started = true));
@@ -290,10 +318,11 @@ export function useCloset(userId: string) {
         ? "Deleting didn't finish. Some photos may already be gone, but you're still signed in. Check your internet, then tap Delete my account again."
         : 'Nothing is deleted. Check your internet and try again.';
       setStep({ at: 'profile', deleting: 'asking', said });
+      photos.resume();
       return;
     }
     await clearPhone().catch(() => setStep({ at: 'profile', said: 'Your account is deleted, but this phone still has a copy of your closet. Tap Sign out to clear it.' }));
-  }, [userId]);
+  }, [userId, photos.pause, photos.resume]);
 
   const showDetails = useCallback((id: string) => {
     setRemoved(null);
@@ -305,22 +334,26 @@ export function useCloset(userId: string) {
     showDetails(piece.id);
     if (canMatch(piece)) setStep({ at: 'goes with', id: piece.id });
   }, [showDetails]);
-  const fix = useCallback((id: string) => {
+  const fix = useCallback((id: string, checking?: boolean) => {
     setSaving('idle');
-    setStep({ at: 'fix', id });
+    setStep({ at: 'fix', id, checking });
   }, []);
-  const saveFix = useCallback(async (piece: Piece, changed: Draft) => {
+  /** Back to the clothes she came from. A piece she was checking waits on Home. */
+  const leave = useCallback(() => setStep({ at: list }), [list]);
+  /** `scanned` means the draft still holds the scanner's own guesses. */
+  const saveFix = useCallback(async (piece: Piece, changed: Draft, scanned: boolean, checking?: boolean) => {
     setSaving('busy');
     try {
-      await fixPiece(piece, changed);
+      await fixPiece(piece, changed, scanned);
     } catch {
       setSaving('failed');
       return;
     }
     await reload();
     setSaving('idle');
-    showDetails(piece.id);
-  }, [reload, showDetails]);
+    if (checking) leave();
+    else showDetails(piece.id);
+  }, [reload, showDetails, leave]);
   const usePhoto = useCallback(async (piece: Piece, path: string, cutout: string) => {
     setSaving('busy');
     try {
@@ -335,14 +368,24 @@ export function useCloset(userId: string) {
     setStep({ at: 'piece', id: piece.id, said: 'The new photo is saved.' });
     void reload();
   }, [reload]);
-  /** Back to the clothes she came from. A piece she was checking waits on Home. */
-  const leave = useCallback(() => setStep({ at: list }), [list]);
   const showList = useCallback((next: List) => {
     setList(next);
     setStep({ at: next });
+    if (next !== 'photos') photos.setSaid('');
     if (next === 'outfits') void loadOutfits(); // she may have changed them on another phone
     if (next === 'wishlist') void loadWishes();
-  }, [loadOutfits, loadWishes]);
+  }, [loadOutfits, loadWishes, photos.setSaid]);
+  /** One photo is checked straight away. More are added while she does something else. */
+  const usePicked = useCallback((picked: string[]) => {
+    if (picked.length === 1) return void read(picked[0]);
+    showList('photos');
+    void photos.add(picked);
+  }, [read, showList, photos.add]);
+  /** A photo that didn't work, looked at again as a single one, so she can retake it or fill in the details. */
+  const openPhoto = useCallback(async ({ id, photo }: AddedPhoto) => {
+    if (draft) return photos.setSaid(`Finish adding your ${pieceName(draft).toLowerCase() || 'other piece'} first. It is waiting in Closet.`);
+    if (photo && (await read(photo))) await photos.drop(id);
+  }, [draft, read, photos.setSaid, photos.drop]);
   /** Trying other pieces in a suggestion, or opening an outfit she saved. Back returns to this screen. */
   const tryPieces = useCallback((outfit: Outfit, tapped?: string) => {
     const back: Step = tapped ? { at: 'goes with', id: tapped, mood: outfit.mood } : { at: 'closet' };
@@ -386,11 +429,11 @@ export function useCloset(userId: string) {
       else if (step.at === 'scanning') stopScan(step.id);
       else if (step.at === 'wishlist') showList('outfits');
       else if (step.at === 'profile' && step.deleting) step.deleting === 'asking' && setStep({ at: 'profile' });
-      else if (step.at === 'clothes' || step.at === 'outfits' || step.at === 'profile') goHome();
+      else if (step.at === 'clothes' || step.at === 'photos' || step.at === 'outfits' || step.at === 'profile') goHome();
       else if (step.at === 'outfit') setStep(step.back);
       else if ((step.at === 'camera' || step.at === 'new photo') && step.id && saving !== 'busy') showDetails(step.id);
       else if (step.at === 'piece') leaveDetails(step.id);
-      else if (step.at === 'fix' && saving !== 'busy') showDetails(step.id);
+      else if (step.at === 'fix' && !step.checking && saving !== 'busy') showDetails(step.id);
       else if (saving !== 'busy') leave();
       return true;
     });
@@ -399,6 +442,7 @@ export function useCloset(userId: string) {
 
   return {
     pieces, disliked, outfits, outfitsOld, saved, wishes, wishesOld, step, list, draft, saving, notice, removed,
+    photos, usePicked, openPhoto,
     openCamera, stopScan, read, readAgain, usePhoto, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, update, fix, saveFix, remove, undoRemove,
     showList, setStep, tryPieces, openOutfit, saveLook, wear, favouriteOutfit, removeOutfit, setWish, deleteAccount,
   };

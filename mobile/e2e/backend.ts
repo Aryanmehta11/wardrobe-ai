@@ -144,7 +144,7 @@ export class Backend {
       }
       case 'POST /rest/v1/items': {
         const failure = ['item', 'answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
-        if (failure !== 'item') this.items.set(call.body.id, { is_favourite: false, fits_now: true, removed_at: null, ...call.body });
+        if (failure !== 'item') this.items.set(call.body.id, { needs_check: false, is_favourite: false, fits_now: true, removed_at: null, ...call.body });
         return failure ? route.abort('internetdisconnected') : route.fulfill({ status: 201, headers });
       }
       case 'GET /rest/v1/disliked_pairs':
@@ -251,7 +251,8 @@ export const savedOnPhone = (page: Page) => page.evaluate(() => Object.entries(l
 export async function signIn(page: Page, heading = "Rhea's closet") {
   await page.goto('/');
   await googleButton(page).click();
-  await expect(title(page, heading)).toBeVisible();
+  // The stand-in for Google opens a second copy of the app, which can be slow on a busy computer.
+  await expect(title(page, heading)).toBeVisible({ timeout: 20_000 });
 }
 
 /** Moves the phone's clock forward, past the life of the access token (one hour). */

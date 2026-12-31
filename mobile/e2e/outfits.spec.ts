@@ -372,3 +372,16 @@ test('the three tabs lead to her closet, outfits and profile', async ({ page }) 
   await tab(page, 'Closet').click();
   await expect(title(page, "Rhea's closet")).toBeVisible();
 });
+
+test('O1: deleting an outfit she opened from a piece leads to her outfits, not a blank page', async ({ page, backend }) => {
+  addPieces(backend, ['shirt', 'white', { occasions: ['office'] }], ['trousers', 'navy']);
+  addOutfit(backend, 'a', { upper: '1', lower: '2' });
+  await signIn(page);
+  await button(page, 'White shirt').click();
+  await button(page, 'Open it').click();
+  await button(page, 'Delete this outfit').click();
+  await button(page, 'Delete it').click();
+  await expect(page.getByText('Outfit deleted. The clothes are still in your closet.')).toBeVisible();
+  await tab(page, 'Closet').click();
+  await expect(title(page, "Rhea's closet")).toBeVisible();
+});

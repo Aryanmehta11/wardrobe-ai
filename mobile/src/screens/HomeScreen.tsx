@@ -22,11 +22,14 @@ type Props = {
   saved: SavedOutfit[];
   /** A piece she scanned but hasn't saved. */
   waiting: Draft | null;
+  /** What is happening to the photos she added; empty when there is nothing left to do. */
+  photoNews: string;
   notice: string;
   /** The piece she just removed, while she can still undo it here. */
   removed: Piece | null;
   onScan: () => void;
   onContinue: () => void;
+  onPhotos: () => void;
   onOpen: (piece: Piece) => void;
   onSeeAll: () => void;
   onDislike: (outfit: Outfit) => Promise<boolean>;
@@ -34,7 +37,7 @@ type Props = {
   onUndo: () => void;
 };
 
-export default function HomeScreen({ name, pieces, disliked, saved, waiting, notice, removed, onScan, onContinue, onOpen, onSeeAll, onDislike, onSwap, onUndo }: Props) {
+export default function HomeScreen({ name, pieces, disliked, saved, waiting, photoNews, notice, removed, onScan, onContinue, onPhotos, onOpen, onSeeAll, onDislike, onSwap, onUndo }: Props) {
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState<Mood | 'favourites'>('office');
   const clothes = Array.isArray(pieces) && pieces.length ? pieces : null;
@@ -76,6 +79,12 @@ export default function HomeScreen({ name, pieces, disliked, saved, waiting, not
           <View style={styles.waiting}>
             <Text style={styles.text}>{pieceName(waiting) || 'One piece'} is waiting to be saved.</Text>
             <Button kind="main" label="Finish adding it" onPress={onContinue} />
+          </View>
+        )}
+        {photoNews !== '' && (
+          <View style={styles.waiting}>
+            <View aria-live="polite" collapsable={false}><Text style={styles.text}>{photoNews}</Text></View>
+            <Button kind={waiting ? 'outline' : 'main'} label="See your photos" onPress={onPhotos} />
           </View>
         )}
         <News notice={Array.isArray(pieces) ? notice : ''} removed={removed} onUndo={onUndo} />
