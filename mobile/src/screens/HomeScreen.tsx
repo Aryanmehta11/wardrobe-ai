@@ -9,6 +9,7 @@ import Choice from '../components/Choice';
 import NotForMe from '../components/NotForMe';
 import { Panel, whyItWorks } from '../components/Outfit';
 import { Hanging, News, Rail } from '../components/Rail';
+import StatusStrip from '../components/StatusStrip';
 import { capital, color, FAVOURITE_TINT, font, HEADING_MAX_SCALE, MOOD } from '../look';
 import { MOODS, type Mood } from '../matching/catalog';
 import { moodsFor, readyOutfit, type DislikedPair, type Outfit, type SavedOutfit } from '../matching/suggest';
@@ -41,12 +42,13 @@ export default function HomeScreen({ name, pieces, disliked, saved, waiting, pho
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState<Mood | 'favourites'>('office');
   const clothes = Array.isArray(pieces) && pieces.length ? pieces : null;
+  const tint = !clothes ? color.tint : mood === 'favourites' ? FAVOURITE_TINT : MOOD[mood].tint;
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 12 }]}>
-        <View style={[styles.top, clothes && { backgroundColor: mood === 'favourites' ? FAVOURITE_TINT : MOOD[mood].tint }]}>
+        <View style={[styles.top, { backgroundColor: tint }]}>
           <View style={[styles.header, { paddingTop: insets.top + 22 }]}>
             <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>
               {name ? `${name}'s closet` : 'Your closet'}
@@ -109,6 +111,7 @@ export default function HomeScreen({ name, pieces, disliked, saved, waiting, pho
           </View>
         )}
       </ScrollView>
+      <StatusStrip color={tint} />
     </View>
   );
 }

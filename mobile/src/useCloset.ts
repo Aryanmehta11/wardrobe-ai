@@ -41,6 +41,7 @@ export type Step =
 
 const FAILED = { dark: 'too dark', nothing: 'no clothes found' };
 const OLD_COPY = "Your closet can't be reached, so this is the copy on your phone.";
+const RETRY_AFTER = 10 * 1000;
 const RENEW_AFTER = 30 * 60 * 1000; // photo addresses work for an hour
 
 const draftName = (draft: Draft) => pieceName(draft).toLowerCase() || 'other piece';
@@ -74,7 +75,11 @@ export function useCloset(userId: string) {
 
   const changes = useRef(0);
   const loadedAt = useRef(0);
-  const reload = useCallback(async () => {
+  /** True when these are only the phone's copy, or nothing could be loaded. */
+  const [piecesOld, setPiecesOld] = useState(false);
+  /** `quiet` when she didn't ask for it: a failure then says nothing new. */
+  const reload = useCallback(async (quiet = false) => {
+    const started = Date.now();
     try {
       let latest, before;
       do { // a list asked for before a change would undo that change on the screen
@@ -83,10 +88,13 @@ export function useCloset(userId: string) {
       } while (before !== changes.current);
       loadedAt.current = Date.now();
       setPieces(latest);
+      setPiecesOld(false);
       setNotice((shown) => (shown === OLD_COPY ? '' : shown));
     } catch {
+      if (loadedAt.current > started) return; // a newer try worked
       setPieces((shown) => shown ?? 'unavailable');
-      setNotice((shown) => shown || OLD_COPY);
+      setPiecesOld(true);
+      if (!quiet) setNotice((shown) => shown || OLD_COPY);
     }
   }, []);
   /** Shows a change the server has confirmed, so it can't look lost when the whole list doesn't load. */
@@ -105,6 +113,17 @@ export function useCloset(userId: string) {
   useEffect(() => onAppActive((active) => {
     if (active && loadedAt.current && Date.now() - loadedAt.current > RENEW_AFTER) void reload();
   }), [reload]);
+
+  // Her internet can come back while she is looking at the phone's copy.
+  useEffect(() => {
+    if (!piecesOld && !outfitsOld && !wishesOld) return;
+    const retry = setInterval(() => {
+      if (piecesOld) void reload(true);
+      if (outfitsOld) void loadOutfits();
+      if (wishesOld) void loadWishes();
+    }, RETRY_AFTER);
+    return () => clearInterval(retry);
+  }, [piecesOld, outfitsOld, wishesOld, reload, loadOutfits, loadWishes]);
 
   const keep = useCallback((next: Draft | null) => {
     setDraft(next);
@@ -143,7 +162,7 @@ export function useCloset(userId: string) {
       // A copy kept by an older version of the app has no pattern or fit yet.
       .then((copy) => copy && setPieces(JSON.parse(copy).map((p: Piece) => ({ ...p, accents: p.accents ?? [], patterned: p.patterned ?? false, fitsNow: p.fitsNow ?? true }))))
       .catch(() => {})
-      .then(reload)
+      .then(() => reload())
       .then(deleteOldRemovals)
       .catch(() => {});
     // A piece she was still checking when the app closed, or when she had to sign in again.

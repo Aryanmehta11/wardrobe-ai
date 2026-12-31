@@ -37,8 +37,8 @@ export function onAppActive(use: (active: boolean) => void) {
   return () => subscription.remove();
 }
 
-/** True when her text size needs more room, so side-by-side things go under each other. Browsers have no such setting; tests say. */
+/** True when her text size needs more room, so side-by-side things go under each other. Up to 1.2 they fit beside each other. Browsers have no such setting; tests say. */
 export function useLargeText() {
   const { fontScale } = useWindowDimensions();
-  return isWeb ? !!window.testLargeText : fontScale > 1.1;
+  return isWeb ? !!window.testLargeText : fontScale > 1.21; // Android sends 1.2 as 1.2000000477
 }

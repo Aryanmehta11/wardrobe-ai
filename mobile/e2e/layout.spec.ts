@@ -11,18 +11,18 @@ declare global {
 }
 
 /** The browser has no phone text-size setting, so grow the text the way Android does. */
-async function largeText(page: Page) {
-  await page.evaluate(() => {
+async function growText(page: Page, most: number) {
+  await page.evaluate((most) => {
     for (const el of document.querySelectorAll<HTMLElement>('[dir="auto"]')) {
       if (el.dataset.large) continue; // the closet stays open behind other screens
       el.dataset.large = 'yes';
       const style = getComputedStyle(el);
       const size = parseFloat(style.fontSize);
-      const scale = size > 18 && !el.textContent?.startsWith('Add a few') ? 1.5 : 2;
+      const scale = size > 18 && !el.textContent?.startsWith('Add a few') ? Math.min(1.5, most) : most;
       el.style.fontSize = `${size * scale}px`;
       if (style.lineHeight !== 'normal') el.style.lineHeight = `${parseFloat(style.lineHeight) * scale}px`;
     }
-  });
+  }, most);
 }
 
 async function expectTidy(page: Page) {
@@ -61,13 +61,14 @@ async function expectTidy(page: Page) {
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
-  for (const large of [false, true]) {
-    test(`every screen fits ${viewport.width}x${viewport.height}${large ? ' with large text' : ''}`, async ({ page, context, backend }) => {
+  for (const scale of [1, 1.2, 2]) {
+    const large = scale > 1.2;
+    test(`every screen fits ${viewport.width}x${viewport.height} with text at ${scale}x`, async ({ page, context, backend }) => {
       test.slow(); // it visits every screen
       await page.setViewportSize(viewport);
       const check = async (name: string) => {
         await page.evaluate(() => document.fonts.ready);
-        if (large) await largeText(page);
+        if (scale > 1) await growText(page, scale);
         await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
         await expectTidy(page);
       };
@@ -78,7 +79,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       }, { ...KURTI, problem: 'dark' } as Scan);
       await page.goto('/');
       await expect(googleButton(page)).toBeVisible();
-      if (!large) await expect(googleButton(page)).toBeInViewport({ ratio: 1 });
+      if (scale === 1) await expect(googleButton(page)).toBeInViewport({ ratio: 1 });
       await check('welcome');
 
       backend.displayName = 'Priyadarshini Venkataraman';
@@ -280,7 +281,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await button(page, 'Not you? Clear this phone').click();
       await check('welcome-back-clear');
 
-      if (large) return;
+      if (scale > 1) return;
       await page.evaluate(() => localStorage.clear());
       await page.reload();
       await googleButton(page).click();

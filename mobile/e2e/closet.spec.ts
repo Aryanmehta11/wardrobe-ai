@@ -64,6 +64,31 @@ test('a saved piece can be fixed without touching its photo', async ({ page, bac
   expect(backend.corrections).toEqual([]);
 });
 
+test('a group of kinds she opened needs a choice before saving, and looking around changes nothing', async ({ page, backend }) => {
+  addPieces(backend, ['saree', 'maroon', { dressiness: 3, occasions: ['wedding'] }]);
+  await signIn(page);
+  await button(page, 'Wedding').click();
+  await piece(page, 'Maroon saree').click();
+  await button(page, 'Details').click();
+  await button(page, 'Fix details').click();
+  await button(page, 'Another kind').click();
+  await button(page, 'Dupattas').click();
+  await expect(page.getByText('Choose the kind and colour to save it.')).toBeVisible();
+  await expect(button(page, 'Save changes')).toHaveCount(0);
+  await button(page, 'Full outfits').click();
+  await button(page, 'Save changes').click();
+  await expect(button(page, 'Fix details')).toBeVisible();
+  expect(backend.items.get('1')).toMatchObject({ kind: 'saree', dressiness: 3, occasions: ['wedding'] });
+
+  await button(page, 'Fix details').click();
+  await button(page, 'Another kind').click();
+  await button(page, 'Dupattas').click();
+  await button(page, 'Dupatta').click();
+  await button(page, 'Save changes').click();
+  await expect(title(page, 'Maroon dupatta')).toBeVisible();
+  await expect.poll(() => backend.items.get('1')!.kind).toBe('dupatta');
+});
+
 test('changes she cancels are not saved', async ({ page, backend }) => {
   addPieces(backend, ['kurti', 'mustard']);
   await signIn(page);
@@ -127,6 +152,56 @@ test('N2, B7: with no connection the closet opens from the phone and changes say
   await button(page, 'Heavy').click();
   await button(page, 'Save changes').click();
   await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
+});
+
+test('when the internet comes back, her closet catches up by itself', async ({ page, backend }) => {
+  addPieces(backend, ['kurti', 'mustard']);
+  await signIn(page);
+  await expect(piece(page, 'Mustard kurti')).toBeVisible();
+  backend.offline = true;
+  await page.reload();
+  const oldCopy = page.getByText("Your closet can't be reached, so this is the copy on your phone.");
+  await expect(oldCopy).toBeVisible({ timeout: 15_000 });
+  addPieces(backend, ['jeans', 'denim']); // from another phone
+  backend.offline = false;
+  await expect(piece(page, 'Denim jeans')).toBeVisible({ timeout: 15_000 });
+  await expect(oldCopy).toHaveCount(0);
+});
+
+test('trying again by itself never brings back a message she moved past', async ({ page, backend }) => {
+  test.slow();
+  addPieces(backend, ['kurti', 'mustard']);
+  await signIn(page);
+  await expect(piece(page, 'Mustard kurti')).toBeVisible();
+  backend.offline = true;
+  await page.reload();
+  const oldCopy = page.getByText("Your closet can't be reached, so this is the copy on your phone.");
+  await expect(oldCopy).toBeVisible({ timeout: 15_000 });
+  await openDetails(page, 'Mustard kurti');
+  await page.waitForTimeout(20_000); // at least one try that fails
+  await expect(oldCopy.filter({ visible: true })).toHaveCount(0);
+});
+
+test('a slow try that fails after a newer one worked does not call her closet old', async ({ page, backend }) => {
+  test.slow();
+  addPieces(backend, ['kurti', 'mustard']);
+  await signIn(page);
+  await expect(piece(page, 'Mustard kurti')).toBeVisible();
+  backend.offline = true;
+  await page.reload();
+  const oldCopy = page.getByText("Your closet can't be reached, so this is the copy on your phone.");
+  await expect(oldCopy).toBeVisible({ timeout: 15_000 });
+  const stuck: (() => Promise<void>)[] = [];
+  await page.route('**/storage/v1/object/sign/**', (route) => {
+    if (stuck.length) return route.fallback();
+    stuck.push(() => route.abort('timedout'));
+  });
+  backend.offline = false;
+  await expect.poll(() => stuck.length, { timeout: 15_000 }).toBe(1);
+  await expect(oldCopy).toHaveCount(0, { timeout: 15_000 });
+  await stuck[0]();
+  await page.waitForTimeout(2000);
+  await expect(oldCopy).toHaveCount(0);
 });
 
 /** Answers this kind of request to the clothes table only when told to, one at a time. */

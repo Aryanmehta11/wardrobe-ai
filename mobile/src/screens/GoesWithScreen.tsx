@@ -9,6 +9,7 @@ import Choice from '../components/Choice';
 import KeepBar from '../components/KeepBar';
 import NotForMe from '../components/NotForMe';
 import { Ideas, Panel, whyItWorks, withYour } from '../components/Outfit';
+import StatusStrip from '../components/StatusStrip';
 import { capital, color, font, HEADING_MAX_SCALE, MOOD } from '../look';
 import type { Mood } from '../matching/catalog';
 import { findSaved, moodsFor, startMood, suggest, type DislikedPair, type Outfit, type SavedOutfit } from '../matching/suggest';
@@ -86,6 +87,7 @@ export default function GoesWithScreen({ piece, closet, disliked, wishes, onWish
           </View>
         </View>
       </ScrollView>
+      <StatusStrip color={MOOD[mood].tint} />
       {look && (
         <KeepBar key={`${mood} ${look.pieces.map(({ id }) => id)}`} look={look} saved={findSaved(saved, look)} onSave={onSave} onWear={onWear} onOpen={onOpenOutfit} />
       )}

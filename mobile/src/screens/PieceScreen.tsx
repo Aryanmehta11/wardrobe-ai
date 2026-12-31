@@ -7,6 +7,7 @@ import { Arch, HeartIcon, Icon } from '../components/Art';
 import Button from '../components/Button';
 import { Photo } from '../components/Outfit';
 import Row from '../components/Row';
+import StatusStrip from '../components/StatusStrip';
 import { color, font, HEADING_MAX_SCALE } from '../look';
 import { KINDS } from '../matching/catalog';
 import { pieceName } from '../scan/draft';
@@ -38,46 +39,49 @@ export default function PieceScreen({ piece, notice, usedIn, removing, onBack, o
   const { kind, moods, favourite, fitsNow, needsCheck } = piece;
   const wearFor = moods.join(', ');
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}>
-      <StatusBar style="dark" />
-      <View style={[styles.picture, { paddingTop: insets.top + 20 }]}>
-        <View style={styles.arch}>
-          <Arch />
-          <View style={styles.photo}><Photo piece={piece} position="center" /></View>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 16 }]}>
+        <StatusBar style="dark" />
+        <View style={[styles.picture, { paddingTop: insets.top + 20 }]}>
+          <View style={styles.arch}>
+            <Arch />
+            <View style={styles.photo}><Photo piece={piece} position="center" /></View>
+          </View>
+          <View style={[styles.top, { top: insets.top + 12 }]}>
+            <Pressable role="button" aria-label="Back" onPress={onBack} style={styles.round}><Icon name="back" color={color.ink} /></Pressable>
+            <Pressable role="button" aria-label="Favourite" aria-pressed={favourite} accessibilityState={{ selected: favourite }} onPress={onFavourite} style={styles.round}>
+              <HeartIcon color={color.plum} filled={favourite} />
+            </Pressable>
+          </View>
         </View>
-        <View style={[styles.top, { top: insets.top + 12 }]}>
-          <Pressable role="button" aria-label="Back" onPress={onBack} style={styles.round}><Icon name="back" color={color.ink} /></Pressable>
-          <Pressable role="button" aria-label="Favourite" aria-pressed={favourite} accessibilityState={{ selected: favourite }} onPress={onFavourite} style={styles.round}>
-            <HeartIcon color={color.plum} filled={favourite} />
-          </Pressable>
+        <View style={styles.details}>
+          <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(piece)}</Text>
+          <View aria-live="polite" collapsable={false}>
+            {needsCheck ? <Text style={styles.text}>Not suggested until you check its details.</Text> : !fitsNow ? <Text style={styles.text}>Paused: not suggested until it fits again.</Text> : wearFor !== '' && <Text style={styles.text}>For {wearFor}</Text>}
+          </View>
+          <View aria-live="assertive" collapsable={false}>{notice !== '' && <Text style={styles.message}>{notice}</Text>}</View>
         </View>
-      </View>
-      <View style={styles.details}>
-        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(piece)}</Text>
-        <View aria-live="polite" collapsable={false}>
-          {needsCheck ? <Text style={styles.text}>Not suggested until you check its details.</Text> : !fitsNow ? <Text style={styles.text}>Paused: not suggested until it fits again.</Text> : wearFor !== '' && <Text style={styles.text}>For {wearFor}</Text>}
-        </View>
-        <View aria-live="assertive" collapsable={false}>{notice !== '' && <Text style={styles.message}>{notice}</Text>}</View>
-      </View>
-      {asking || removing ? (
-        <View style={styles.actions}>
-          <Text role="heading" style={styles.ask}>Remove this {KINDS[kind].label.toLowerCase()}?</Text>
-          <Text style={styles.text}>{goToo(usedIn)}You can undo this right after.</Text>
-          <Button kind="main" label={removing ? 'Removing…' : 'Remove it'} busy={removing} onPress={onRemove} />
-          {!removing && <Button kind="quiet" label="Keep it" onPress={() => setAsking(false)} />}
-        </View>
-      ) : (
-        <View style={styles.rows}>
-          <Row icon="pencil" label="Fix details" onPress={onFix} />
-          {/* Swimwear is kept without a photo. */}
-          {kind !== 'swimwear' && <Row icon="camera" label="Take a new photo" onPress={onPhoto} />}
-          <Row icon="hanger" label="Doesn't fit right now" on={!fitsNow} onPress={onFits} />
-          <Row icon="bin" label="I don't have this anymore" onPress={() => setAsking(true)} />
-          {needsCheck && <View style={styles.main}><Button kind="main" label="Check the details" onPress={onFix} /></View>}
-          {canMatch(piece) && <View style={styles.main}><Button kind="main" label="See what goes with it" onPress={onMatch} /></View>}
-        </View>
-      )}
-    </ScrollView>
+        {asking || removing ? (
+          <View style={styles.actions}>
+            <Text role="heading" style={styles.ask}>Remove this {KINDS[kind].label.toLowerCase()}?</Text>
+            <Text style={styles.text}>{goToo(usedIn)}You can undo this right after.</Text>
+            <Button kind="main" label={removing ? 'Removing…' : 'Remove it'} busy={removing} onPress={onRemove} />
+            {!removing && <Button kind="quiet" label="Keep it" onPress={() => setAsking(false)} />}
+          </View>
+        ) : (
+          <View style={styles.rows}>
+            <Row icon="pencil" label="Fix details" onPress={onFix} />
+            {/* Swimwear is kept without a photo. */}
+            {kind !== 'swimwear' && <Row icon="camera" label="Take a new photo" onPress={onPhoto} />}
+            <Row icon="hanger" label="Doesn't fit right now" on={!fitsNow} onPress={onFits} />
+            <Row icon="bin" label="I don't have this anymore" onPress={() => setAsking(true)} />
+            {needsCheck && <View style={styles.main}><Button kind="main" label="Check the details" onPress={onFix} /></View>}
+            {canMatch(piece) && <View style={styles.main}><Button kind="main" label="See what goes with it" onPress={onMatch} /></View>}
+          </View>
+        )}
+      </ScrollView>
+      <StatusStrip color="#F4B49B" />
+    </View>
   );
 }
 

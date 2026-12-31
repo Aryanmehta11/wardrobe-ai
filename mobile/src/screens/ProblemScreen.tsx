@@ -4,6 +4,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../components/Art';
 import Button from '../components/Button';
+import StatusStrip from '../components/StatusStrip';
 import { color, font, HEADING_MAX_SCALE, NOT_SAVED } from '../look';
 
 const REASONS = {
@@ -33,21 +34,24 @@ export default function ProblemScreen({ why, picture, saving, onBack, onRetake, 
   const [title, advice] = REASONS[why];
   const busy = saving === 'busy';
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }]}>
-      <StatusBar style="light" />
-      <View style={styles.top}>{!busy && <Pressable role="button" aria-label="Back" onPress={onBack} style={styles.back}><Icon name="back" color={color.white} /></Pressable>}</View>
-      <View style={styles.picture}>{picture && <Image source={{ uri: picture }} style={styles.image} resizeMode="contain" />}</View>
-      <View style={{ flexGrow: 1, gap: 10 }}>
-        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>
-        <Text style={styles.advice}>{why === 'failed' && onKeepOld ? 'Try again, or keep the old photo.' : advice}</Text>
-        <View aria-live="assertive" collapsable={false}>{saving === 'failed' && <Text style={[styles.advice, { color: color.white }]}>{NOT_SAVED}</Text>}</View>
-      </View>
-      {onUse && <Button kind="onPlum" label={busy ? 'Saving…' : 'Use this photo'} busy={busy} onPress={onUse} />}
-      {!busy && <Button kind={onUse ? 'onDark' : 'onPlum'} label="Take it again" onPress={onRetake} />}
-      {onByHand && <Button kind="onDark" label="Fill in the details myself" onPress={onByHand} />}
-      {onLeaveOut && <Button kind="onDark" label="Leave this photo out" onPress={onLeaveOut} />}
-      {onKeepOld && !busy && <Button kind="onDark" label="Keep the old photo" onPress={onKeepOld} />}
-    </ScrollView>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 20 }]}>
+        <StatusBar style="light" />
+        <View style={styles.top}>{!busy && <Pressable role="button" aria-label="Back" onPress={onBack} style={styles.back}><Icon name="back" color={color.white} /></Pressable>}</View>
+        <View style={styles.picture}>{picture && <Image source={{ uri: picture }} style={styles.image} resizeMode="contain" />}</View>
+        <View style={{ flexGrow: 1, gap: 10 }}>
+          <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>
+          <Text style={styles.advice}>{why === 'failed' && onKeepOld ? 'Try again, or keep the old photo.' : advice}</Text>
+          <View aria-live="assertive" collapsable={false}>{saving === 'failed' && <Text style={[styles.advice, { color: color.white }]}>{NOT_SAVED}</Text>}</View>
+        </View>
+        {onUse && <Button kind="onPlum" label={busy ? 'Saving…' : 'Use this photo'} busy={busy} onPress={onUse} />}
+        {!busy && <Button kind={onUse ? 'onDark' : 'onPlum'} label="Take it again" onPress={onRetake} />}
+        {onByHand && <Button kind="onDark" label="Fill in the details myself" onPress={onByHand} />}
+        {onLeaveOut && <Button kind="onDark" label="Leave this photo out" onPress={onLeaveOut} />}
+        {onKeepOld && !busy && <Button kind="onDark" label="Keep the old photo" onPress={onKeepOld} />}
+      </ScrollView>
+      <StatusStrip color={color.ink} />
+    </View>
   );
 }
 

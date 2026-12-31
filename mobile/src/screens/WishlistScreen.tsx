@@ -85,7 +85,7 @@ function Row({ wish, piece, onOpen, onRemove }: { wish: Wish; piece?: Piece; onO
     <View style={[styles.row, large && { flexDirection: 'column', alignItems: 'stretch' }]}>
       <View style={[styles.picture, { backgroundColor: MOOD[mood].tint }]}><Look arch pieces={worn} width={100} /></View>
       <View style={!large && { flex: 1 }}>
-        <Text role="heading" style={styles.name} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{name}</Text>
+        <Text role="heading" style={styles.name} maxFontSizeMultiplier={large ? HEADING_MAX_SCALE : 1} /* beside the picture there is just room for "kolhapuris" */>{name}</Text>
         {piece && <Text style={styles.text}>For your {shortName(piece)}</Text>}
         <Pressable role="link" aria-label={`${name}, find it on Myntra`} onPress={onOpen} style={({ pressed }) => [styles.shop, pressed && { opacity: 0.8 }]}>
           <Text style={styles.shopText}>Find on Myntra</Text>

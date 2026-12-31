@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../components/Art';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
+import StatusStrip from '../components/StatusStrip';
 import { capital, color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
 import { KINDS, MOODS, type Area, type Colour, type Dressiness, type Kind } from '../matching/catalog';
 import { changeKind, pieceName, type Draft } from '../scan/draft';
@@ -26,6 +27,9 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onBack, o
   const shownKinds = allKinds ? ALL_KINDS.filter((k) => KINDS[k].area === area) : withChosen(kinds, kind);
   const shownColours = allColours ? ALL_COLOURS : withChosen(colours, colour);
 
+  /** She opened a group and hasn't picked from it. Saving now would quietly keep the old kind. */
+  const undecided = allKinds && !!kind && KINDS[kind].area !== area;
+
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
@@ -44,7 +48,7 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onBack, o
               </View>
             )}
             {shownKinds.map((k) => <Choice key={k} label={KINDS[k].label} on={k === kind} onPress={() => onChange(changeKind(draft, k))} />)}
-            {!allKinds && <Choice label="Another kind" on={false} onPress={() => setAllKinds(true)} />}
+            {!allKinds && <Choice label="Another kind" on={false} onPress={() => { setAllKinds(true); if (kind) setArea(KINDS[kind].area); }} />}
           </Group>
           <Group title="Main colour">
             {shownColours.map((c) => <Choice key={c} label={capital(c)} dot={SWATCH[c]} on={c === colour} onPress={() => onChange({ ...draft, colour: c })} />)}
@@ -76,11 +80,12 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onBack, o
           </Group>
         </View>
       </ScrollView>
+      <StatusStrip color="#F6EFF4" />
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
         <View aria-live="assertive" collapsable={false}>
           {saving === 'failed' && <Text style={styles.message}>It isn't saved yet. Check your internet and try again.</Text>}
         </View>
-        {kind && colour ? (
+        {kind && colour && !undecided ? (
           <Button kind="main" label={saving === 'busy' ? 'Saving…' : checking ? 'Save details' : saved ? 'Save changes' : 'Save to my closet'} busy={saving === 'busy'} onPress={onSave} />
         ) : (
           <Text style={styles.missing}>Choose the kind and colour to save it.</Text>

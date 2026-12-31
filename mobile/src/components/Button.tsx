@@ -16,6 +16,7 @@ export default function Button({ label, onPress, kind, icon, busy = false }: Pro
   return (
     <Pressable
       role="button"
+      aria-label={label} // without it, TalkBack keeps saying "busy" after the first wait
       disabled={busy}
       aria-busy={busy}
       onPress={onPress}

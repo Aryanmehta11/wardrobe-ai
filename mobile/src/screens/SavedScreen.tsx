@@ -6,6 +6,7 @@ import type { Piece, Wish } from '../closet';
 import { CameraIcon } from '../components/Art';
 import Button from '../components/Button';
 import { Ideas, Look, Panel, whyItWorks, withYour } from '../components/Outfit';
+import StatusStrip from '../components/StatusStrip';
 import { color, font, HEADING_MAX_SCALE } from '../look';
 import { startMood, suggest, type DislikedPair } from '../matching/suggest';
 import { shortName } from '../scan/draft';
@@ -56,6 +57,7 @@ export default function SavedScreen({ piece, closet, disliked, wishes, onWish, o
           </View>
         )}
       </ScrollView>
+      <StatusStrip color="#F4B49B" />
       <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
         <Button kind="main" label="Scan the next one" icon={<CameraIcon color={color.white} />} onPress={onNext} />
         <Button kind="quiet" label="Done" onPress={onDone} />

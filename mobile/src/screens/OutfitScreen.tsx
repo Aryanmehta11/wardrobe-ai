@@ -8,6 +8,7 @@ import Button from '../components/Button';
 import KeepBar from '../components/KeepBar';
 import { clothesNames, Look as Clothes, Photo } from '../components/Outfit';
 import Row from '../components/Row';
+import StatusStrip from '../components/StatusStrip';
 import { capital, color, font, HEADING_MAX_SCALE, MOOD } from '../look';
 import { KINDS, type Area } from '../matching/catalog';
 import { wornWords } from '../matching/days';
@@ -151,6 +152,7 @@ export default function OutfitScreen({ start, tapped, outfit, saved, closet, onB
           )}
         </View>
       </ScrollView>
+      <StatusStrip color={MOOD[mood].tint} />
       <View style={{ paddingHorizontal: 20 }} aria-live="assertive" collapsable={false}>{problem !== '' && <Text style={styles.problem}>{problem}</Text>}</View>
       {changed ? (
         <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
