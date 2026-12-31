@@ -23,6 +23,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
       "permissions": [
         "android.permission.CAMERA"
       ]
@@ -61,7 +62,13 @@
           }
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": []
+        }
+      ]
     ]
   }
 }
