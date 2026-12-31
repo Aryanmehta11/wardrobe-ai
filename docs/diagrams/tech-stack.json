@@ -1,0 +1,209 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Wardrobe AI tech stack",
+  "locale": "en",
+  "output": "tech-stack.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "frontend": {
+     "label": "App screens"
+    },
+    "backend": {
+     "label": "Runs on the phone"
+    },
+    "database": {
+     "label": "Saved data"
+    },
+    "security": {
+     "label": "Sign-in"
+    },
+    "external": {
+     "label": "People and other services"
+    }
+   }
+  }
+ },
+ "layout": {
+  "mode": "grid"
+ },
+ "components": [
+  {
+   "id": "rhea",
+   "type": "external",
+   "icon": "person",
+   "label": "Rhea",
+   "sublabel": "Android phone",
+   "row": 1,
+   "col": 0
+  },
+  {
+   "id": "expo",
+   "type": "external",
+   "icon": "download",
+   "label": "Expo EAS Build",
+   "sublabel": "Makes the APK",
+   "row": 0,
+   "col": 0
+  },
+  {
+   "id": "scan",
+   "type": "backend",
+   "icon": "ai",
+   "label": "Clothes scanner",
+   "sublabel": "ExecuTorch: U2-Netp + CLIP",
+   "row": 0,
+   "col": 1
+  },
+  {
+   "id": "app",
+   "type": "frontend",
+   "icon": "mobile",
+   "label": "Wardrobe AI app",
+   "sublabel": "Expo, React Native, TypeScript",
+   "row": 1,
+   "col": 1
+  },
+  {
+   "id": "rules",
+   "type": "backend",
+   "icon": "brain",
+   "label": "Matching rules",
+   "sublabel": "Plain TypeScript",
+   "row": 0,
+   "col": 2
+  },
+  {
+   "id": "copy",
+   "type": "database",
+   "icon": "cache",
+   "label": "Offline copy",
+   "sublabel": "AsyncStorage",
+   "row": 1,
+   "col": 2
+  },
+  {
+   "id": "auth",
+   "type": "security",
+   "icon": "lock",
+   "label": "Supabase sign-in",
+   "sublabel": "Private closet per person",
+   "row": 2,
+   "col": 2
+  },
+  {
+   "id": "db",
+   "type": "database",
+   "icon": "database",
+   "label": "Supabase storage",
+   "sublabel": "Postgres tables and photos",
+   "row": 2,
+   "col": 1
+  },
+  {
+   "id": "google",
+   "type": "external",
+   "icon": "key",
+   "label": "Google",
+   "sublabel": "Checks who she is",
+   "row": 2,
+   "col": 3
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "On the phone, no daily limits",
+   "wraps": [
+    "scan",
+    "app",
+    "rules",
+    "copy"
+   ]
+  },
+  {
+   "kind": "security-group",
+   "label": "Supabase, free plan",
+   "wraps": [
+    "auth",
+    "db"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "use",
+   "from": "rhea",
+   "to": "app",
+   "label": "Scan, browse",
+   "variant": "emphasis"
+  },
+  {
+   "id": "apk",
+   "from": "expo",
+   "to": "rhea",
+   "label": "APK"
+  },
+  {
+   "id": "photo",
+   "from": "app",
+   "to": "scan",
+   "label": "Photo",
+   "variant": "emphasis"
+  },
+  {
+   "id": "match",
+   "from": "app",
+   "to": "rules",
+   "label": "Find outfits",
+   "variant": "emphasis"
+  },
+  {
+   "id": "offline",
+   "from": "app",
+   "to": "copy",
+   "label": "Read offline",
+   "variant": "dashed"
+  },
+  {
+   "id": "signin",
+   "from": "app",
+   "to": "auth",
+   "label": "Sign in",
+   "variant": "security"
+  },
+  {
+   "id": "check",
+   "from": "auth",
+   "to": "google",
+   "label": "Verify",
+   "variant": "security"
+  },
+  {
+   "id": "save",
+   "from": "app",
+   "to": "db",
+   "label": "Save cut-out"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "What stays on the phone",
+   "items": [
+    "Scanning and matching run on the phone, so they cost nothing per photo.",
+    "The original photo is never uploaded. Only the cut-out and its details are saved."
+   ]
+  },
+  {
+   "dot": "amber",
+   "title": "Still to prove",
+   "items": [
+    "The scanner has not been tested on a phone or on Indian clothes yet.",
+    "If it fails, the backup is a free online service with a daily limit."
+   ]
+  }
+ ]
+}

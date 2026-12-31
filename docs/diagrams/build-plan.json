@@ -1,0 +1,240 @@
+{
+ "schema_version": 2,
+ "diagram_type": "workflow",
+ "meta": {
+  "title": "Wardrobe AI: 12 build steps",
+  "locale": "en",
+  "output": "build-plan.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "entries": {
+    "frontend": {
+     "label": "Rhea sees this"
+    },
+    "backend": {
+     "label": "Behind the scenes"
+    }
+   }
+  }
+ },
+ "lanes": [
+  {
+   "id": "base",
+   "label": "Closet"
+  },
+  {
+   "id": "match",
+   "label": "Outfits"
+  },
+  {
+   "id": "finish",
+   "label": "Finish"
+  }
+ ],
+ "mainPath": [
+  "s0",
+  "s1",
+  "s2",
+  "s3",
+  "s4"
+ ],
+ "nodes": [
+  {
+   "id": "s0",
+   "lane": "base",
+   "col": 0,
+   "type": "backend",
+   "icon": "ai",
+   "label": "0. Prove the AI",
+   "sublabel": "65 photos on a phone"
+  },
+  {
+   "id": "s1",
+   "lane": "base",
+   "col": 1,
+   "type": "frontend",
+   "icon": "key",
+   "label": "1. Sign in",
+   "sublabel": "Google, empty closet"
+  },
+  {
+   "id": "s2",
+   "lane": "base",
+   "col": 2,
+   "type": "frontend",
+   "icon": "eye",
+   "label": "2. Scan one piece",
+   "sublabel": "Photo to clean cut-out"
+  },
+  {
+   "id": "s3",
+   "lane": "base",
+   "col": 3,
+   "type": "frontend",
+   "icon": "frontend",
+   "label": "3. Closet",
+   "sublabel": "Browse, heart, remove"
+  },
+  {
+   "id": "s4",
+   "lane": "match",
+   "col": 3,
+   "type": "frontend",
+   "icon": "search",
+   "label": "4. What goes with this",
+   "sublabel": "One outfit, two ideas"
+  },
+  {
+   "id": "s5",
+   "lane": "match",
+   "col": 2,
+   "type": "frontend",
+   "icon": "filter",
+   "label": "5. Moods",
+   "sublabel": "Six moods, Not for me"
+  },
+  {
+   "id": "s6",
+   "lane": "match",
+   "col": 1,
+   "type": "frontend",
+   "icon": "calendar",
+   "label": "6. Outfits",
+   "sublabel": "Swap, save, wear"
+  },
+  {
+   "id": "s7",
+   "lane": "match",
+   "col": 0,
+   "type": "frontend",
+   "icon": "bookmark",
+   "label": "7. Wishlist",
+   "sublabel": "Myntra links"
+  },
+  {
+   "id": "s8",
+   "lane": "finish",
+   "col": 0,
+   "type": "frontend",
+   "icon": "upload",
+   "label": "8. Many photos",
+   "sublabel": "Full cupboard at once"
+  },
+  {
+   "id": "s9",
+   "lane": "finish",
+   "col": 1,
+   "type": "frontend",
+   "icon": "person",
+   "label": "9. Profile",
+   "sublabel": "And your reports"
+  },
+  {
+   "id": "s10",
+   "lane": "finish",
+   "col": 2,
+   "type": "backend",
+   "icon": "success",
+   "label": "10. Final APK",
+   "sublabel": "All 96 tests pass"
+  },
+  {
+   "id": "s11",
+   "lane": "finish",
+   "col": 3,
+   "type": "frontend",
+   "icon": "star",
+   "label": "11. Rhea tries it",
+   "sublabel": "30 real scans"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "from": "s0",
+   "to": "s1",
+   "label": "AI works",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e1",
+   "from": "s1",
+   "to": "s2",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e2",
+   "from": "s2",
+   "to": "s3",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e3",
+   "from": "s3",
+   "to": "s4",
+   "label": "Closet ready",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e4",
+   "from": "s4",
+   "to": "s5",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e5",
+   "from": "s5",
+   "to": "s6",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e6",
+   "from": "s6",
+   "to": "s7",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e7",
+   "from": "s7",
+   "to": "s8",
+   "label": "Outfits ready",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e8",
+   "from": "s8",
+   "to": "s9",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e9",
+   "from": "s9",
+   "to": "s10",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e10",
+   "from": "s10",
+   "to": "s11",
+   "label": "Install",
+   "variant": "emphasis"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Where we are",
+   "items": [
+    "Accounts are connected. The first table is live and the matching rules pass 61 tests.",
+    "No new screens exist yet."
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "The main risk is step 0",
+   "items": [
+    "If the phone AI can't name the clothes, we switch to a free online service with a daily limit."
+   ]
+  }
+ ]
+}
