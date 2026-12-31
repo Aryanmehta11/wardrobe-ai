@@ -1,0 +1,14 @@
+# Expo's build tool skips mobile/.gitignore on Windows, and this file replaces .gitignore for it.
+.env
+*.env
+.env*.local
+node_modules/
+.expo/
+.claude/
+dist/
+.test-build/
+test-results/
+playwright-report/
+mobile/assets/models/
+/docs/
+/backend/
