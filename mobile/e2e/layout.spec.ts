@@ -1,0 +1,84 @@
+import type { Page } from '@playwright/test';
+import { expect, googleButton, hoursLater, signIn, test, title } from './backend';
+
+/** The browser has no phone text-size setting, so grow the text the way Android does. */
+async function largeText(page: Page) {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('[dir="auto"]')) {
+      const style = getComputedStyle(el);
+      const size = parseFloat(style.fontSize);
+      const scale = size > 18 && !el.textContent?.startsWith('Add a few') ? 1.5 : 2;
+      el.style.fontSize = `${size * scale}px`;
+      if (style.lineHeight !== 'normal') el.style.lineHeight = `${parseFloat(style.lineHeight) * scale}px`;
+    }
+  });
+}
+
+async function expectTidy(page: Page) {
+  const problems = await page.evaluate(() => {
+    const found: string[] = [];
+    const texts = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].filter((e) => e.textContent);
+    const boxes = texts.map((e) => ({ text: e.textContent!, box: e.getBoundingClientRect(), el: e }));
+    for (const { text, box, el } of boxes) {
+      if (box.left < 15.5 || box.right > innerWidth - 15.5) found.push(`too near the side: ${text}`);
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 6) found.push(`cut off: ${text}`);
+    }
+    for (const a of boxes)
+      for (const b of boxes)
+        if (a !== b && a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1)
+          found.push(`overlap: ${a.text} / ${b.text}`);
+    if (document.documentElement.scrollWidth > innerWidth) found.push('page scrolls sideways');
+    return found;
+  });
+  expect(problems).toEqual([]);
+  for (const button of await page.getByRole('button').all()) {
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(48);
+    expect(box.width).toBeGreaterThanOrEqual(48);
+  }
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
+  for (const large of [false, true]) {
+    test(`every screen fits ${viewport.width}x${viewport.height}${large ? ' with large text' : ''}`, async ({ page, context, backend }) => {
+      await page.setViewportSize(viewport);
+      const check = async (name: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        if (large) await largeText(page);
+        await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+        await expectTidy(page);
+      };
+
+      await page.goto('/');
+      await expect(googleButton(page)).toBeVisible();
+      if (!large) await expect(googleButton(page)).toBeInViewport({ ratio: 1 });
+      await check('welcome');
+
+      backend.displayName = 'Priyadarshini Venkataraman';
+      await signIn(page, "Priyadarshini's closet");
+      await page.getByRole('button', { name: 'Scan' }).click();
+      await expect(page.getByText(/next update/)).toBeVisible();
+      await check('home');
+      // Only the words, not the whole bottom strip, may sign her out.
+      expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.width).toBeLessThan(viewport.width * 0.6);
+
+      backend.refresh = 'rejected';
+      await hoursLater(context, backend);
+      await page.reload();
+      await expect(title(page, 'Welcome back, Priyadarshini')).toBeVisible();
+      backend.offline = true;
+      await googleButton(page).click();
+      await expect(page.getByText(/offline/)).toBeVisible();
+      await check('welcome-back');
+
+      if (large) return;
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await googleButton(page).click();
+      await expect(page.getByText(/offline/)).toBeVisible();
+      await expect(page.getByText(/^Only you/)).toBeInViewport({ ratio: 1 });
+    });
+  }
+}

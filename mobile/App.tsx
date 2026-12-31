@@ -1,58 +1,35 @@
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { StatusBar } from 'expo-status-bar';
+import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
+import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
+import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
+import { useFonts } from 'expo-font';
 import React from 'react';
-import { Text, TouchableOpacity } from 'react-native';
-import AddItemScreen from './src/screens/AddItemScreen';
-import ClosetScreen from './src/screens/ClosetScreen';
-import ItemDetailScreen from './src/screens/ItemDetailScreen';
-import MatchScreen from './src/screens/MatchScreen';
-import OutfitsScreen from './src/screens/OutfitsScreen';
-import { theme } from './src/theme';
-import { RootStackParamList } from './src/types';
+import { View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { color } from './src/look';
+import HomeScreen from './src/screens/HomeScreen';
+import SignInScreen from './src/screens/SignInScreen';
+import { useSession } from './src/session';
 
-const Stack = createNativeStackNavigator<RootStackParamList>();
-
+// No navigator yet: the session alone decides the screen, so Back has nowhere to return to.
 export default function App() {
+  const [loaded, fontError] = useFonts({ BricolageGrotesque_700Bold, Figtree_400Regular, Figtree_600SemiBold });
+  const { view, signInState, signIn, signOut } = useSession();
+
+  if ((!loaded && !fontError) || view.at === 'loading') {
+    return <View style={{ flex: 1, backgroundColor: color.splash }} />;
+  }
   return (
-    <NavigationContainer>
-      <StatusBar style="dark" />
-      <Stack.Navigator
-        initialRouteName="Closet"
-        screenOptions={{
-          headerStyle: { backgroundColor: theme.colors.background },
-          headerTintColor: theme.colors.text,
-          headerTitleStyle: { fontWeight: '700' },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: theme.colors.background },
-        }}
-      >
-        <Stack.Screen
-          name="Closet"
-          component={ClosetScreen}
-          options={({ navigation }) => ({
-            title: 'My Closet',
-            headerRight: () => (
-              <TouchableOpacity
-                onPress={() => navigation.navigate('Outfits')}
-                style={{ minHeight: 44, justifyContent: 'center' }}
-              >
-                <Text style={{ color: theme.colors.accent, fontSize: 16, fontWeight: '600' }}>
-                  Outfits
-                </Text>
-              </TouchableOpacity>
-            ),
-          })}
+    <SafeAreaProvider>
+      {view.at === 'home' ? (
+        <HomeScreen name={view.name} onSignOut={signOut} />
+      ) : (
+        <SignInScreen
+          key={view.at}
+          returning={view.at === 'welcome back' ? view.name : undefined}
+          state={signInState}
+          onSignIn={signIn}
         />
-        <Stack.Screen name="AddItem" component={AddItemScreen} options={{ title: 'Add Item' }} />
-        <Stack.Screen
-          name="ItemDetail"
-          component={ItemDetailScreen}
-          options={{ title: 'Item' }}
-        />
-        <Stack.Screen name="Match" component={MatchScreen} options={{ title: 'Matches' }} />
-        <Stack.Screen name="Outfits" component={OutfitsScreen} options={{ title: 'My Outfits' }} />
-      </Stack.Navigator>
-    </NavigationContainer>
+      )}
+    </SafeAreaProvider>
   );
 }
