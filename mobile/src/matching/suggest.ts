@@ -333,6 +333,7 @@ function worthBuying(piece: Piece, k: Kind, mood: Mood): boolean {
 const SEARCH_WORDS: Partial<Record<Kind, string>> = {
   tshirt: 'tshirts', ghagra: 'lehenga-skirt', draped_saree: 'ready-to-wear-saree', slippers: 'flip-flops',
 };
-function myntraLink(k: Kind, colour: Colour): string {
+/** A search on Myntra, in women's clothes. */
+export function myntraLink(k: Kind, colour: Colour): string {
   return `https://www.myntra.com/women-${colour === 'denim' ? 'blue' : colour}-${SEARCH_WORDS[k] ?? k.replace(/_/g, '-')}`;
 }

@@ -7,7 +7,8 @@
   },
   "include": [
     ".",
-    "../src/scan/scanner.web.ts"
+    "../src/scan/scanner.web.ts",
+    "../src/gallery.web.ts"
   ],
   "exclude": []
 }

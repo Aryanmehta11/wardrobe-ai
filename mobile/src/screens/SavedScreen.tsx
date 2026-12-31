@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Piece } from '../closet';
+import type { Piece, Wish } from '../closet';
 import { CameraIcon } from '../components/Art';
 import Button from '../components/Button';
 import { Ideas, Look, Panel, whyItWorks, withYour } from '../components/Outfit';
@@ -15,13 +15,15 @@ type Props = {
   /** null when her other clothes can't be loaded. */
   closet: Piece[] | null;
   disliked: DislikedPair[];
+  wishes: Wish[];
+  onWish: (wish: Wish, on: boolean) => Promise<string>;
   onOpen: (piece: Piece) => void;
   onNext: () => void;
   onDone: () => void;
 };
 
 /** Straight after a scan: it is saved, and this is what it goes with. */
-export default function SavedScreen({ piece, closet, disliked, onOpen, onNext, onDone }: Props) {
+export default function SavedScreen({ piece, closet, disliked, wishes, onWish, onOpen, onNext, onDone }: Props) {
   const insets = useSafeAreaInsets();
   const { owned: [outfit], ideas } = useMemo(
     () => suggest(piece, closet ?? [], startMood(piece, closet ?? [], disliked), disliked),
@@ -50,7 +52,7 @@ export default function SavedScreen({ piece, closet, disliked, onOpen, onNext, o
         {ideas.length > 0 && (
           <View style={styles.ideas}>
             {outfit && <Text role="heading" style={styles.group} maxFontSizeMultiplier={HEADING_MAX_SCALE}>You could also get</Text>}
-            <Ideas piece={piece} ideas={ideas} />
+            <Ideas piece={piece} ideas={ideas} wishes={wishes} onWish={onWish} />
           </View>
         )}
       </ScrollView>

@@ -87,6 +87,10 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await tab(page, 'Outfits').click();
       await expect(title(page, 'No outfits yet')).toBeVisible();
       await check('outfits-empty');
+      await button(page, 'Wishlist').click();
+      await expect(title(page, 'Your wishlist is empty')).toBeVisible();
+      await check('wishlist-empty');
+      await button(page, 'Back').click();
       await tab(page, 'Closet').click();
       await scan(page);
       await expect(page.getByText('Looking at your photo…')).toBeVisible();
@@ -106,6 +110,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await check('check');
       await button(page, 'Save to my closet').click();
       await expect(title(page, '3 pieces that would go with it')).toBeVisible();
+      await page.getByRole('button', { name: /on your wishlist$/ }).first().click();
+      await expect(page.getByText(/saved to your wishlist/)).toBeVisible();
       await check('saved-no-match');
       await button(page, 'Done').click();
       await expect(title(page, 'No office outfit yet')).toBeVisible();
@@ -182,6 +188,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await tab(page, 'Outfits').click();
       await expect(page.getByText('Monday meeting with the whole team')).toBeVisible();
       await check('outfits');
+      backend.wishes = [{ kind: 'draped_saree', colour: 'mustard', matched_item_id: ghagra }, { kind: 'jeans', colour: 'denim', matched_item_id: null }, { kind: 'palazzo', colour: 'beige', matched_item_id: shirt }];
+      await button(page, 'Wishlist').click();
+      await expect(title(page, 'Beige palazzo')).toBeVisible();
+      await check('wishlist');
+      await page.getByRole('button', { name: 'Keep denim jeans on your wishlist' }).click();
+      await expect(button(page, 'Undo')).toBeVisible();
+      await check('wishlist-removed');
+      await button(page, 'Back').click();
       await page.getByRole('button', { name: /^Monday meeting.*Nov 2025$/ }).click();
       await check('outfit');
       await button(page, 'Delete this outfit').click();
@@ -195,6 +209,16 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await tab(page, 'You').click();
       await expect(title(page, 'Priyadarshini')).toBeVisible();
       await check('profile');
+      await button(page, 'Save my photos to this phone').click();
+      await expect(page.getByText(/in the Wardrobe AI album/)).toBeVisible();
+      await check('profile-photos-saved');
+      await button(page, 'Delete my account and closet').click();
+      await expect(title(page, 'Delete everything?')).toBeVisible();
+      await check('profile-delete');
+      backend.failSaves = ['photo delete'];
+      await button(page, 'Delete my account').click();
+      await expect(page.getByText(/^Deleting didn't finish/)).toBeVisible();
+      await check('profile-delete-failed');
 
       backend.refresh = 'rejected';
       await hoursLater(context, backend);

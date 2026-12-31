@@ -15,14 +15,16 @@ import ProblemScreen from './ProblemScreen';
 import ProfileScreen from './ProfileScreen';
 import SavedOutfitsScreen from './SavedOutfitsScreen';
 import SavedScreen from './SavedScreen';
+import WishlistScreen from './WishlistScreen';
 
 type Props = { userId: string; name: string; onSignOut: () => Promise<void> };
 
 /** Everything she sees once signed in: her clothes, and the way from a photo to a saved piece. */
 export default function Closet({ userId, name, onSignOut }: Props) {
   const closet = useCloset(userId);
-  const { pieces, disliked, outfits, saved, step, list, draft, notice } = closet;
+  const { pieces, disliked, outfits, saved, wishes, step, list, draft, notice } = closet;
   const clothes = Array.isArray(pieces) ? pieces : null;
+  const wished = Array.isArray(wishes) ? wishes : [];
   const pieceId = 'id' in step ? step.id : undefined;
   const piece = pieceId ? clothes?.find(({ id }) => id === pieceId) : undefined;
   const outfit = step.at === 'outfit' ? saved.find(({ id }) => id === step.savedId) : undefined;
@@ -64,7 +66,7 @@ export default function Closet({ userId, name, onSignOut }: Props) {
           />
         </View>
       )}
-      {list === 'outfits' && (
+      {(list === 'outfits' || list === 'wishlist') && (
         <View style={shown('outfits')}>
           <SavedOutfitsScreen
             outfits={saved}
@@ -73,11 +75,26 @@ export default function Closet({ userId, name, onSignOut }: Props) {
             said={(step.at === 'outfits' && step.said) || ''}
             onOpen={closet.openOutfit}
             onFavourite={closet.favouriteOutfit}
+            onWishlist={() => closet.showList('wishlist')}
           />
         </View>
       )}
-      {at === 'profile' && <ProfileScreen name={name} waiting={!!draft} onSignOut={onSignOut} />}
-      {at === list && <Tabs list={list} name={name} onShow={closet.showList} />}
+      {at === 'wishlist' && (
+        <WishlistScreen wishes={wishes} old={closet.wishesOld} closet={clothes ?? []} onBack={() => closet.showList('outfits')} onScan={() => closet.openCamera()} onWish={closet.setWish} />
+      )}
+      {step.at === 'profile' && (
+        <ProfileScreen
+          name={name}
+          waiting={!!draft}
+          deleting={step.deleting}
+          said={step.said ?? ''}
+          onSignOut={onSignOut}
+          onAskDelete={(asking) => closet.setStep({ at: 'profile', deleting: asking ? 'asking' : undefined })}
+          onDelete={() => void closet.deleteAccount(onSignOut)}
+        />
+      )}
+      {/* No way out while her account is being deleted, so she always sees how it ended. */}
+      {at === list && list !== 'wishlist' && !(step.at === 'profile' && step.deleting === 'busy') && <Tabs list={list} name={name} onShow={closet.showList} />}
       {step.at === 'outfit' && at === 'outfit' && clothes && (
         <OutfitScreen
           key={step.savedId ?? 'suggestion'}
@@ -98,7 +115,7 @@ export default function Closet({ userId, name, onSignOut }: Props) {
           title={step.id ? 'New photo' : 'Add clothes'}
           scanning={step.at === 'scanning'}
           onPhoto={(photo) => void (step.id ? closet.readAgain(photo, step.id) : closet.read(photo))}
-          onClose={() => (step.id ? closet.showDetails(step.id) : closet.leave())}
+          onClose={() => (step.at === 'scanning' ? closet.stopScan(step.id) : step.id ? closet.showDetails(step.id) : closet.leave())}
         />
       )}
       {step.at === 'problem' && (step.id ? (
@@ -120,13 +137,15 @@ export default function Closet({ userId, name, onSignOut }: Props) {
         <CheckScreen key={draft.id} draft={draft} saving={closet.saving} onChange={closet.change} onSave={closet.save} onOther={() => closet.retake()} />
       )}
       {step.at === 'saved' && (
-        <SavedScreen piece={step.piece} closet={clothes} disliked={disliked} onOpen={closet.open} onNext={() => closet.openCamera()} onDone={closet.leave} />
+        <SavedScreen piece={step.piece} closet={clothes} disliked={disliked} wishes={wished} onWish={closet.setWish} onOpen={closet.open} onNext={() => closet.openCamera()} onDone={closet.leave} />
       )}
       {step.at === 'goes with' && piece && (
         <GoesWithScreen
           piece={piece}
           closet={clothes!}
           disliked={disliked}
+          wishes={wished}
+          onWish={closet.setWish}
           saved={saved}
           startsIn={step.mood}
           notice={notice}

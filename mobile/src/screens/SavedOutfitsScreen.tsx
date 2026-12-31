@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Piece } from '../closet';
-import { HeartIcon } from '../components/Art';
+import { HeartIcon, Icon } from '../components/Art';
 import Choice from '../components/Choice';
 import { clothesNames, Look } from '../components/Outfit';
 import { capital, color, font, HEADING_MAX_SCALE, MOOD } from '../look';
@@ -21,22 +21,28 @@ type Props = {
   said: string;
   onOpen: (outfit: SavedOutfit) => void;
   onFavourite: (outfit: SavedOutfit) => void;
+  onWishlist: () => void;
 };
 
 const TITLES = { loading: 'Opening your outfits', unavailable: "Your outfits can't be loaded right now", old: 'No outfits yet', ready: 'No outfits yet' };
 
 /** Every outfit she saved, newest first. */
-export default function SavedOutfitsScreen({ outfits, closet, state, said, onOpen, onFavourite }: Props) {
+export default function SavedOutfitsScreen({ outfits, closet, state, said, onOpen, onFavourite, onWishlist }: Props) {
   const insets = useSafeAreaInsets();
   const large = useLargeText();
   const [mood, setMood] = useState<Mood | null>(null);
   const shown = outfits.filter((o) => !mood || o.mood === mood);
   const old = state === 'old' && outfits.length > 0;
 
-  return (
-    <View style={styles.screen}>
-      <StatusBar style="dark" />
-      <Text role="heading" style={[styles.title, { marginTop: insets.top + 22 }]} maxFontSizeMultiplier={HEADING_MAX_SCALE}>Outfits</Text>
+  const header = (
+    <>
+      <View style={[styles.header, { marginTop: insets.top + 18 }]}>
+        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>Outfits</Text>
+        <Pressable role="button" onPress={onWishlist} style={({ pressed }) => [styles.wishlist, pressed && { opacity: 0.8 }]}>
+          <Icon name="bookmark" color={color.plum} />
+          <Text style={styles.wishlistText}>Wishlist</Text>
+        </Pressable>
+      </View>
       <View aria-live="polite" collapsable={false}>
         {(said !== '' || old) && <Text style={styles.said}>{said || "Your outfits can't be reached, so this is the copy on your phone."}</Text>}
       </View>
@@ -46,10 +52,19 @@ export default function SavedOutfitsScreen({ outfits, closet, state, said, onOpe
           {MOODS.map((m) => <Choice key={m} label={capital(m)} on={m === mood} onPress={() => setMood(m)} />)}
         </ScrollView>
       )}
+    </>
+  );
+
+  return (
+    <View style={styles.screen}>
+      <StatusBar style="dark" />
+      {!large && header}
       <FlatList
         key={large ? 'one' : 'two'} // a list can't change its columns
         numColumns={large ? 1 : 2}
         columnWrapperStyle={large ? undefined : { gap: 10 }}
+        // In large text it would fill a small phone, so there it scrolls away with the list.
+        ListHeaderComponent={large ? <View style={{ marginHorizontal: -20 }}>{header}</View> : null}
         contentContainerStyle={styles.list}
         data={shown}
         keyExtractor={({ id }) => id}
@@ -95,7 +110,10 @@ function Card({ outfit, closet, large, onOpen, onFavourite }: CardProps) {
 const PICTURE = 236;
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.white },
-  title: { marginHorizontal: 20, marginBottom: 8, fontFamily: font.heading, fontSize: 34, lineHeight: 38, letterSpacing: -0.68, color: color.ink },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, marginHorizontal: 20, marginBottom: 8 },
+  wishlist: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  wishlistText: { fontFamily: font.button, fontSize: 16, color: color.plum },
+  title: { fontFamily: font.heading, fontSize: 34, lineHeight: 38, letterSpacing: -0.68, color: color.ink },
   said: { marginHorizontal: 20, marginVertical: 8, fontFamily: font.button, fontSize: 15, lineHeight: 20, color: color.plumDark },
   moods: { gap: 6, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 14 },
   list: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 20, gap: 18 },

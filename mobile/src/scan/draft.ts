@@ -35,6 +35,9 @@ export function startDraft(id: string, seen: Pick<Draft, 'kinds' | 'colours' | '
   return seen.kinds[0] ? changeKind(draft, seen.kinds[0]) : draft;
 }
 
+/** "Maroon ghagra", without the kind's other names */
+export const ideaName = (piece: { kind: Kind; colour: Colour }) => pieceName(piece).split(' or ')[0];
+
 /** "maroon ghagra", for the middle of a sentence */
 export const shortName = (piece: { kind: Kind; colour: Colour }) => pieceName(piece).toLowerCase().split(' or ')[0];
 

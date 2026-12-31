@@ -1,12 +1,12 @@
 import { Image } from 'expo-image';
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import type { Piece } from '../closet';
+import type { Piece, Wish } from '../closet';
 import { capital, color, font, HEADING_MAX_SCALE } from '../look';
 import { KINDS, type Kind } from '../matching/catalog';
 import type { Idea, Outfit } from '../matching/suggest';
 import { useLargeText } from '../platform';
-import { pieceName, shortName } from '../scan/draft';
+import { ideaName, pieceName, shortName } from '../scan/draft';
 import { Arch, Drawing, Icon } from './Art';
 
 /** One of her pieces, or an idea to buy, which has no photo. */
@@ -113,34 +113,64 @@ export function Panel({ title, text, pieces, children }: PanelProps) {
   );
 }
 
-/** Pieces she doesn't own that would go with this one. Each opens a search on Myntra. */
-export function Ideas({ piece, ideas }: { piece: Piece; ideas: Idea[] }) {
+/** Keeps an idea on her wishlist, or takes it off. */
+export function Bookmark({ idea, on, onPress }: { idea: Shown; on: boolean; onPress: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    await onPress();
+    setBusy(false);
+  };
+  return (
+    <Pressable
+      role="button" aria-label={`Keep ${shortName(idea)} on your wishlist`} aria-pressed={on} accessibilityState={{ selected: on }} disabled={busy} onPress={() => void press()}
+      style={[styles.bookmark, busy && { opacity: 0.5 }]}
+    >
+      <Icon name="bookmark" color={color.plum} filled={on} />
+    </Pressable>
+  );
+}
+
+type IdeasProps = { piece: Piece; ideas: Idea[]; wishes: Wish[]; /** Answers with what went wrong, or '' once the server has it. */ onWish: (wish: Wish, on: boolean) => Promise<string> };
+
+/** Pieces she doesn't own that would go with this one. Each opens a search on Myntra, and can be kept for later. */
+export function Ideas({ piece, ideas, wishes, onWish }: IdeasProps) {
   const large = useLargeText();
-  const [failed, setFailed] = useState(false);
+  const [said, setSaid] = useState({ words: '', problem: false });
+  const keep = async (idea: Idea, on: boolean) => {
+    const problem = await onWish({ kind: idea.kind, colour: idea.colour, matchedId: piece.id }, on);
+    setSaid({ words: problem || `${ideaName(idea)} ${on ? 'saved to' : 'taken off'} your wishlist.`, problem: !!problem });
+  };
   return (
     <View style={{ gap: 10 }}>
       <View style={[styles.ideas, large && { flexDirection: 'column' }]}>
-        {ideas.map((idea) => (
-          <Pressable
-            key={idea.link}
-            role="link"
-            aria-label={`${pieceName(idea)}, find it on Myntra`}
-            onPress={() => Linking.openURL(idea.link).then(() => setFailed(false), () => setFailed(true))}
-            style={({ pressed }) => [styles.idea, large ? { flexDirection: 'row' } : { flex: 1 }, pressed && { opacity: 0.8 }]}
-          >
-            <Look pieces={[piece, idea]} width={76} />
-            <View style={[styles.ideaWords, large && { flex: 1, alignItems: 'flex-start' }]}>
-              <Text style={[styles.ideaName, large && { textAlign: 'left' }]}>{pieceName(idea).split(' or ')[0]}</Text>
-              <View style={styles.shop}>
-                <Text style={styles.shopText}>Myntra</Text>
-                <Icon name="leave" color={color.plum} size={15} />
-              </View>
+        {ideas.map((idea) => {
+          const on = wishes.some(({ kind, colour }) => kind === idea.kind && colour === idea.colour);
+          return (
+            <View key={idea.link} style={!large && { flex: 1 }}>
+              <Pressable
+                role="link"
+                aria-label={`${pieceName(idea)}, find it on Myntra`}
+                onPress={() => Linking.openURL(idea.link).then(() => setSaid({ words: '', problem: false }), () => setSaid({ words: "Myntra didn't open. Please try again.", problem: true }))}
+                style={({ pressed }) => [styles.idea, large ? { flexDirection: 'row', paddingRight: 52 } : { flex: 1, paddingTop: ideas.length > 2 ? 46 : 14 }, pressed && { opacity: 0.8 }]}
+              >
+                <Look pieces={[piece, idea]} width={76} />
+                <View style={[styles.ideaWords, large && { flex: 1, alignItems: 'flex-start' }]}>
+                  <Text style={[styles.ideaName, large && { textAlign: 'left' }]}>{ideaName(idea)}</Text>
+                  <View style={styles.shop}>
+                    <Text style={styles.shopText}>Myntra</Text>
+                    <Icon name="leave" color={color.plum} size={15} />
+                  </View>
+                </View>
+              </Pressable>
+              {/* Beside the link, not inside it, so TalkBack can reach both. */}
+              <View style={styles.corner}><Bookmark idea={idea} on={on} onPress={() => keep(idea, !on)} /></View>
             </View>
-          </Pressable>
-        ))}
+          );
+        })}
       </View>
-      <View aria-live="assertive" collapsable={false}>
-        {failed && <Text style={styles.failed}>Myntra didn't open. Please try again.</Text>}
+      <View aria-live="polite" collapsable={false}>
+        {said.words !== '' && <Text style={[styles.said, said.problem && { color: color.plumDark }]}>{said.words}</Text>}
       </View>
     </View>
   );
@@ -158,5 +188,7 @@ const styles = StyleSheet.create({
   ideaName: { textAlign: 'center', fontFamily: font.button, fontSize: 15, lineHeight: 19, color: color.ink },
   shop: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   shopText: { fontFamily: font.button, fontSize: 14, color: color.plum },
-  failed: { fontFamily: font.button, fontSize: 15, color: color.plumDark },
+  said: { fontFamily: font.button, fontSize: 15, lineHeight: 20, color: '#2E5A3C' },
+  corner: { position: 'absolute', top: 2, right: 2 },
+  bookmark: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });

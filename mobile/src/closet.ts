@@ -1,4 +1,4 @@
-import { KINDS } from './matching/catalog';
+import { KINDS, type Colour, type Kind } from './matching/catalog';
 import { moodsFor, ORDER, type DislikedPair, type Piece as RulesPiece, type SavedOutfit } from './matching/suggest';
 import { correctionsOf, type Draft } from './scan/draft';
 import { supabase } from './supabase';
@@ -8,6 +8,14 @@ export interface Piece extends RulesPiece {
   /** Where the photo is kept, and an address for it that works for an hour. */
   photoPath: string | null;
   photo: string | null;
+}
+
+/** An idea to buy that she wants to find again. */
+export interface Wish {
+  kind: Kind;
+  colour: Colour;
+  /** The piece it was first suggested for. */
+  matchedId: string | null;
 }
 
 const PHOTOS = 'clothes';
@@ -106,6 +114,48 @@ export async function wearOutfit({ id, mood }: SavedOutfit, day: string) {
 export async function deleteOutfit(id: string) {
   const { error } = await supabase.from('outfits').delete().eq('id', id);
   if (error) throw error;
+}
+
+/** Her wishlist, newest first. */
+export async function listWishes(): Promise<Wish[]> {
+  const { data, error } = await supabase.from('wishlist').select('kind, colour, matched_item_id').order('created_at', { ascending: false });
+  if (error) throw error;
+  return data.map(({ kind, colour, matched_item_id }) => ({ kind, colour, matchedId: matched_item_id }));
+}
+
+/** Keeps an idea. The same one from another piece counts once. */
+export async function saveWish({ kind, colour, matchedId }: Wish) {
+  const row = { kind, colour, matched_item_id: matchedId };
+  const { error } = await supabase.from('wishlist').upsert(row, { onConflict: 'user_id,kind,colour', ignoreDuplicates: true });
+  if (error) throw error;
+}
+
+export async function deleteWish({ kind, colour }: Wish) {
+  const { error } = await supabase.from('wishlist').delete().eq('kind', kind).eq('colour', colour);
+  if (error) throw error;
+}
+
+/** Deletes every photo in her folder, including any that no piece points to. `onStart` runs just before the first one goes. */
+export async function deletePhotos(userId: string, onStart: () => void) {
+  // Without a session the folder would look empty, and her photos would be left behind.
+  if (!(await supabase.auth.getSession()).data.session) throw new Error('Not signed in');
+  const photos = supabase.storage.from(PHOTOS);
+  for (;;) {
+    const { data, error } = await photos.list(userId, { limit: 100 });
+    if (error) throw error;
+    if (!data.length) return;
+    onStart();
+    const gone = await photos.remove(data.map(({ name }) => `${userId}/${name}`));
+    if (gone.error) throw gone.error;
+    if (!gone.data.length) throw new Error('The photos were not deleted'); // or this would go on forever
+  }
+}
+
+/** Deletes her sign-in and everything she saved. Photos go first: afterwards nobody may open her folder. */
+export async function deleteMyAccount() {
+  const { error } = await supabase.rpc('delete_my_account');
+  // P0001 is our own "nobody is signed in": an earlier try worked, but its answer never arrived.
+  if (error && error.code !== 'P0001') throw error;
 }
 
 /** Removed pieces can come back for 30 days; after that they and their photos are deleted for good. */

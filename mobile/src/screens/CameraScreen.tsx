@@ -37,7 +37,7 @@ export default function CameraScreen({ title, scanning, onPhoto, onClose }: Prop
     <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
       <StatusBar style="light" />
       <View style={styles.top}>
-        <Pressable role="button" aria-label="Close" disabled={scanning} onPress={onClose} style={styles.close}>
+        <Pressable role="button" aria-label="Close" onPress={onClose} style={styles.close}>
           <CloseIcon color={color.white} />
         </Pressable>
         <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>

@@ -31,7 +31,7 @@ export function Hanging({ piece, width, onOpen }: { piece: Piece; width: number;
   );
 }
 
-type NewsProps = { notice: string; removed: Piece | null; onUndo: () => void };
+type NewsProps = { notice: string; removed: Pick<Piece, 'kind' | 'colour'> | null; onUndo: () => void };
 
 /** What just happened to her clothes, with a way back from removing one. */
 export function News({ notice, removed, onUndo }: NewsProps) {

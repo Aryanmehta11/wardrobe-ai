@@ -34,8 +34,12 @@ export class Backend {
   disliked: { item_a: string; item_b: string; occasion: string }[] = [];
   /** Saved outfits, oldest first, with their pieces and the days worn. */
   outfits = new Map<string, { id: string; name: string | null; occasion: string; made_by: string; is_favourite: boolean; items: { item_id: string; slot: string }[]; worn: string[] }>();
+  /** Ideas to buy she bookmarked, oldest first. */
+  wishes: { kind: string; colour: string; matched_item_id: string | null }[] = [];
+  /** Set once her account is deleted, like her row in the sign-in table. */
+  accountGone = false;
   /** The first saves that fail, and where. */
-  failSaves: ('photo' | 'item' | 'answer lost' | 'dislike' | 'outfit' | 'outfit answer lost' | 'worn' | 'outfit change')[] = [];
+  failSaves: ('wish' | 'photo list' | 'photo delete' | 'account' | 'account answer lost' | 'photo' | 'item' | 'answer lost' | 'dislike' | 'outfit' | 'outfit answer lost' | 'worn' | 'outfit change')[] = [];
   calls: Call[] = [];
   unexpected: string[] = [];
   /** The clock the fake tokens are issued against, in ms. */
@@ -81,7 +85,10 @@ export class Backend {
       this.photos.set(call.path.split('/clothes/')[1], request.postDataBuffer()?.length ?? 0);
       return json(200, { Id: 'x', Key: call.path });
     }
-    if (call.path.startsWith('/storage/v1/object/sign/clothes/')) return route.fulfill({ contentType: 'image/webp', body: PICTURE });
+    if (call.path.startsWith('/storage/v1/object/sign/clothes/')) {
+      if (this.failSaves[0] === 'photo') return this.failSaves.shift(), route.abort('internetdisconnected');
+      return route.fulfill({ headers, contentType: 'image/webp', body: PICTURE });
+    }
 
     switch (`${call.method} ${call.path}`) {
       case 'GET /rest/v1/items': {
@@ -101,8 +108,40 @@ export class Backend {
         }
         return route.fulfill({ status: 204, headers });
       case 'DELETE /storage/v1/object/clothes':
-        for (const path of call.body.prefixes) this.photos.delete(path);
-        return json(200, []);
+        if (this.failSaves[0] === 'photo delete') return this.failSaves.shift(), route.abort('internetdisconnected');
+        return json(200, call.body.prefixes.filter((path: string) => this.photos.delete(path)).map((name: string) => ({ name })));
+      case 'POST /storage/v1/object/list/clothes': {
+        if (this.failSaves[0] === 'photo list') return this.failSaves.shift(), route.abort('internetdisconnected');
+        const folder = `${call.body.prefix}/`;
+        const names = [...this.photos.keys()].filter((path) => path.startsWith(folder)).map((path) => ({ id: path, name: path.slice(folder.length) }));
+        return json(200, names.slice(0, call.body.limit));
+      }
+      case 'POST /rest/v1/rpc/delete_my_account': {
+        const failure = ['account', 'account answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
+        if (failure === 'account') return route.abort('internetdisconnected');
+        if (this.accountGone) return json(400, { code: 'P0001', message: 'Nobody is signed in' });
+        this.accountGone = true;
+        this.items.clear();
+        this.outfits.clear();
+        this.disliked = [];
+        this.wishes = [];
+        return failure ? route.abort('internetdisconnected') : route.fulfill({ status: 204, headers });
+      }
+      case 'GET /rest/v1/wishlist':
+        return json(200, [...this.wishes].reverse());
+      case 'POST /rest/v1/wishlist': {
+        if (this.failSaves[0] === 'wish') return this.failSaves.shift(), route.abort('internetdisconnected');
+        const known = this.wishes.some(({ kind, colour }) => kind === call.body.kind && colour === call.body.colour);
+        if (known && !request.headers().prefer?.includes('ignore-duplicates')) return json(409, { message: 'already there' });
+        if (!known) this.wishes.push(call.body);
+        return route.fulfill({ status: 201, headers });
+      }
+      case 'DELETE /rest/v1/wishlist': {
+        if (this.failSaves[0] === 'wish') return this.failSaves.shift(), route.abort('internetdisconnected');
+        const [kind, colour] = ['kind', 'colour'].map((column) => call.query.get(column)!.replace('eq.', ''));
+        this.wishes = this.wishes.filter((w) => w.kind !== kind || w.colour !== colour);
+        return route.fulfill({ status: 204, headers });
+      }
       case 'POST /rest/v1/items': {
         const failure = ['item', 'answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
         if (failure !== 'item') this.items.set(call.body.id, { is_favourite: false, fits_now: true, removed_at: null, ...call.body });

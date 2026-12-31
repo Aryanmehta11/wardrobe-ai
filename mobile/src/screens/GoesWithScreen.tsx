@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Piece } from '../closet';
+import type { Piece, Wish } from '../closet';
 import { HeartIcon, Icon } from '../components/Art';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
@@ -19,6 +19,8 @@ type Props = {
   piece: Piece;
   closet: Piece[];
   disliked: DislikedPair[];
+  wishes: Wish[];
+  onWish: (wish: Wish, on: boolean) => Promise<string>;
   saved: SavedOutfit[];
   /** The mood she left this screen in. */
   startsIn?: Mood;
@@ -34,7 +36,7 @@ type Props = {
 };
 
 /** What goes with one piece: her best outfit first, then ideas to buy. */
-export default function GoesWithScreen({ piece, closet, disliked, saved, startsIn, notice, onBack, onFavourite, onDetails, onDislike, onSwap, onSave, onWear, onOpenOutfit }: Props) {
+export default function GoesWithScreen({ piece, closet, disliked, wishes, onWish, saved, startsIn, notice, onBack, onFavourite, onDetails, onDislike, onSwap, onSave, onWear, onOpenOutfit }: Props) {
   const insets = useSafeAreaInsets();
   const [mood, setMood] = useState(() => startsIn ?? startMood(piece, closet, disliked, saved)!); // only pieces with a mood open here
   const { owned: [outfit], ideas } = useMemo(() => suggest(piece, closet, mood, disliked, saved), [piece, closet, mood, disliked, saved]);
@@ -73,7 +75,7 @@ export default function GoesWithScreen({ piece, closet, disliked, saved, startsI
           {ideas.length > 0 && (
             <View style={{ gap: 10 }}>
               <Text role="heading" style={styles.group} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{outfit ? 'You could also get' : 'You could get'}</Text>
-              <Ideas piece={piece} ideas={ideas} />
+              <Ideas key={mood} piece={piece} ideas={ideas} wishes={wishes} onWish={onWish} />
             </View>
           )}
           <View style={{ gap: 10 }}>
