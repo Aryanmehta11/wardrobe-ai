@@ -90,7 +90,7 @@ test('a saved piece she changes to swimwear loses its photo', async ({ page, bac
   await button(page, 'Save changes').click();
   await expect(title(page, 'Black swimwear')).toBeVisible();
   await expect.poll(() => backend.photos.size).toBe(0);
-  expect(backend.items.get('1').photo_path).toBeNull();
+  await expect.poll(() => backend.items.get('1').photo_path).toBeNull(); // saved just after the photo goes
 });
 
 test('M27: a white shirt gets trousers and closed shoes for Formal, and a ghagra for Fusion', async ({ page, backend }) => {
