@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, savedOnPhone, signIn, test, title, USER_ID, type Backend } from './backend';
+import { expect, googleButton, savedOnPhone, signIn, test, title, USER_ID, type Backend } from './backend';
 import { addOutfit, addPieces, button, tab } from './scanner';
 
 const says = (page: Page, words: string) => page.getByText(words, { exact: true }).filter({ visible: true });
@@ -130,4 +130,27 @@ test('A7: photos the server silently keeps stop the deletion', async ({ page, ba
   await button(page, 'Delete my account').click();
   await expect(page.getByText(/^Deleting didn't finish/)).toBeVisible();
   expect(backend.accountGone).toBe(false);
+});
+
+test('B13: signing out stops saving photos, and the next person gets her own answer', async ({ page, backend }) => {
+  closet(backend);
+  await signIn(page);
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route('**/object/sign/clothes/**/3.webp*', async (route) => (await held, route.fallback()));
+  await tab(page, 'Rhea').click();
+  await button(page, 'Save my photos to this phone').click();
+  await page.waitForTimeout(300); // the first photo is on its way
+  await button(page, 'Sign out').click();
+  await expect(title(page, 'Find what goes with what you own')).toBeVisible();
+
+  backend.userId = '22222222-2222-4222-8222-222222222222';
+  backend.items.clear();
+  await googleButton(page).click();
+  await tab(page, 'Rhea').click();
+  await button(page, 'Save my photos to this phone').click();
+  await expect(says(page, 'There are no photos to save yet.')).toBeVisible();
+  go();
+  await page.waitForTimeout(500);
+  expect(await gallery(page)).toEqual(['3.webp']); // only the one already on its way
 });

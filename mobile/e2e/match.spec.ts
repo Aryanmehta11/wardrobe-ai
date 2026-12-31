@@ -236,3 +236,20 @@ test('a first scan gets three ideas, and says nothing she owns matches yet', asy
   await expect(page.getByText('Your mustard kurti is saved. Nothing in your closet matches it yet.')).toBeVisible();
   await expect(ideas(page)).toHaveCount(3);
 });
+
+test('S18: a change to swimwear is not called saved while its photo is still online', async ({ page, backend }) => {
+  addPieces(backend, ['jacket', 'black']);
+  await signIn(page);
+  await seeAll(page);
+  await button(page, 'Black jacket or layer').click();
+  await button(page, 'Fix details').click();
+  await button(page, 'Another kind').click();
+  await button(page, 'Swimwear').click();
+  backend.failSaves = ['photo delete'];
+  await button(page, 'Save changes').click();
+  await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
+  expect(backend.items.get('1').kind).toBe('jacket');
+  await button(page, 'Save changes').click();
+  await expect(title(page, 'Black swimwear')).toBeVisible();
+  expect(backend.photos.size).toBe(0);
+});

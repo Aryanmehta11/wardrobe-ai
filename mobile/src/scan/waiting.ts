@@ -12,12 +12,23 @@ export async function keepPhoto(uri: string, userId: string, id: string): Promis
 }
 
 export function dropPhoto(uri: string) {
-  const photo = new File(uri);
-  if (photo.exists) photo.delete();
+  try {
+    const photo = new File(uri);
+    if (photo.exists) photo.delete();
+  } catch {
+    // The leftovers go at the next start, or when she signs out.
+  }
 }
 
-/** Deletes everyone's waiting photos, for signing out. */
+function clear(...folders: Directory[]) {
+  for (const folder of folders) if (folder.exists) folder.delete();
+}
+
+/** Deletes photos the camera and the gallery left behind, such as when the app closed during a scan. */
+export const clearPicked = () => clear(new Directory(Paths.cache, 'Camera'), new Directory(Paths.cache, 'ImagePicker'));
+
+/** Deletes every photo on this phone, for signing out. */
 export function forgetPhotos() {
-  const folder = new Directory(Paths.document, FOLDER);
-  if (folder.exists) folder.delete();
+  clear(new Directory(Paths.document, FOLDER));
+  clearPicked();
 }

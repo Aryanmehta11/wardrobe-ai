@@ -16,6 +16,8 @@ type Props = {
   notice: string;
   /** How many saved outfits use it; null when they can't be loaded. */
   usedIn: number | null;
+  /** The server is still removing it. */
+  removing: boolean;
   onBack: () => void;
   onFavourite: () => void;
   onFits: () => void;
@@ -30,7 +32,7 @@ const goToo = (usedIn: number | null) =>
     : usedIn === 1 ? 'The saved outfit that uses it will go too. '
       : usedIn ? `The ${usedIn} saved outfits that use it will go too. ` : '';
 
-export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite, onFits, onFix, onPhoto, onMatch, onRemove }: Props) {
+export default function PieceScreen({ piece, notice, usedIn, removing, onBack, onFavourite, onFits, onFix, onPhoto, onMatch, onRemove }: Props) {
   const insets = useSafeAreaInsets();
   const [asking, setAsking] = useState(false);
   const { kind, moods, favourite, fitsNow, needsCheck } = piece;
@@ -57,12 +59,12 @@ export default function PieceScreen({ piece, notice, usedIn, onBack, onFavourite
         </View>
         <View aria-live="assertive" collapsable={false}>{notice !== '' && <Text style={styles.message}>{notice}</Text>}</View>
       </View>
-      {asking ? (
+      {asking || removing ? (
         <View style={styles.actions}>
           <Text role="heading" style={styles.ask}>Remove this {KINDS[kind].label.toLowerCase()}?</Text>
           <Text style={styles.text}>{goToo(usedIn)}You can undo this right after.</Text>
-          <Button kind="main" label="Remove it" onPress={onRemove} />
-          <Button kind="quiet" label="Keep it" onPress={() => setAsking(false)} />
+          <Button kind="main" label={removing ? 'Removing…' : 'Remove it'} busy={removing} onPress={onRemove} />
+          {!removing && <Button kind="quiet" label="Keep it" onPress={() => setAsking(false)} />}
         </View>
       ) : (
         <View style={styles.rows}>

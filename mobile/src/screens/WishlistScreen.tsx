@@ -9,7 +9,7 @@ import { Bookmark, Look } from '../components/Outfit';
 import { News } from '../components/Rail';
 import { color, font, HEADING_MAX_SCALE, MOOD } from '../look';
 import { MOOD_RULES, MOODS } from '../matching/catalog';
-import { myntraLink } from '../matching/suggest';
+import { myntraLink, onePerPart } from '../matching/suggest';
 import { useLargeText } from '../platform';
 import { ideaName, shortName } from '../scan/draft';
 
@@ -78,10 +78,12 @@ export default function WishlistScreen({ wishes, old, closet, onBack, onScan, on
 function Row({ wish, piece, onOpen, onRemove }: { wish: Wish; piece?: Piece; onOpen: () => void; onRemove: () => Promise<void> }) {
   const large = useLargeText();
   const name = ideaName(wish);
+  // Worn with her own piece, unless that has since become the same part of an outfit.
+  const worn = piece && onePerPart([piece, wish]).length === 2 ? [piece, wish] : [wish];
   const mood = MOODS.find((m) => MOOD_RULES[m].kinds.includes(wish.kind)) ?? 'casual';
   return (
     <View style={[styles.row, large && { flexDirection: 'column', alignItems: 'stretch' }]}>
-      <View style={[styles.picture, { backgroundColor: MOOD[mood].tint }]}><Look arch pieces={[wish]} width={100} /></View>
+      <View style={[styles.picture, { backgroundColor: MOOD[mood].tint }]}><Look arch pieces={worn} width={100} /></View>
       <View style={!large && { flex: 1 }}>
         <Text role="heading" style={styles.name} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{name}</Text>
         {piece && <Text style={styles.text}>For your {shortName(piece)}</Text>}

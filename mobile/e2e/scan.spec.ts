@@ -1,5 +1,11 @@
-import { addPieces, button, KURTI, scan, scannerSees, tab } from './scanner';
+import { addPieces, button, choosePhoto, KURTI, scan, scannerSees, scannerSeesEach, tab } from './scanner';
 import { expect, googleButton, hoursLater, PICTURE, signIn, test, title, USER_ID } from './backend';
+
+declare global {
+  interface Window {
+    droppedPhotos?: string[];
+  }
+}
 
 test('a clear photo is saved in one tap and hangs in her closet', async ({ page, backend }) => {
   await scannerSees(page, KURTI);
@@ -161,4 +167,80 @@ test('her clothes still show with no internet, and an unknown closet is never ca
   await page.evaluate((key) => localStorage.removeItem(key), `closet-${USER_ID}`);
   await page.reload();
   await expect(title(page, "Your clothes can't be loaded right now")).toBeVisible({ timeout: 15_000 });
+});
+
+test('N4: a second single photo joins her photos, and the piece she was checking still waits', async ({ page, backend }) => {
+  await scannerSeesEach(page, [KURTI, { ...KURTI, kinds: ['saree'], colours: ['red'] }]);
+  await signIn(page);
+  await scan(page);
+  await button(page, 'Gold').click();
+  await button(page, 'Back').click();
+  await expect(page.getByText('Gold kurti is waiting to be saved.')).toBeVisible();
+  await button(page, 'Scan').click();
+  await choosePhoto(page, 1, 1);
+  await expect(page.getByText('Your gold kurti is still waiting in Closet.')).toBeVisible();
+  await expect(button(page, 'Red saree, Ready')).toBeVisible();
+  await button(page, 'Back').click();
+  await button(page, 'Finish adding it').click();
+  await expect(title(page, 'Gold kurti')).toBeVisible();
+  await button(page, 'Save to my closet').click();
+  await expect(page.getByText(/ is saved\./)).toBeVisible();
+  expect(backend.items.size).toBe(2);
+});
+
+test('her own copy of each photo is deleted from the phone once it has been read', async ({ page }) => {
+  const dropped = () => page.evaluate(() => window.droppedPhotos?.length ?? 0);
+  await scannerSees(page, KURTI);
+  await signIn(page);
+  await scan(page);
+  await expect(title(page, 'Mustard kurti')).toBeVisible();
+  await expect.poll(dropped).toBe(1);
+  await button(page, 'Save to my closet').click();
+  await button(page, 'Scan the next one').click();
+  await choosePhoto(page, 12); // two too many
+  await expect(page.getByText(/^Ready ones are in your closet/)).toBeVisible();
+  await expect.poll(dropped).toBe(13);
+  await button(page, 'Back').click();
+  await button(page, 'Mustard kurti').first().click();
+  await button(page, 'Details').click();
+  await button(page, 'Take a new photo').click();
+  await choosePhoto(page);
+  await expect(title(page, 'Use this photo?')).toBeVisible();
+  await expect.poll(dropped).toBe(14);
+});
+
+test("failed and retaken scans are noted for the owner's report", async ({ page, backend }) => {
+  await scannerSeesEach(page, [{ ...KURTI, problem: 'dark' }, { ...KURTI, problem: 'nothing' }, 'breaks', KURTI]);
+  await signIn(page);
+  await scan(page);
+  await button(page, 'Take it again').click();
+  await choosePhoto(page, 3, 1);
+  await expect.poll(() => backend.scans.length).toBe(4);
+  await button(page, 'Add more photos').click();
+  await choosePhoto(page, 1, 3);
+  await button(page, 'Scan again').click();
+  await expect.poll(() => backend.scans.map(({ result, reason }) => [result, reason])).toEqual([
+    ['failed', 'too dark'], ['failed', 'no clothes found'], ['failed', 'scanner stopped'], ['saved', undefined], ['retaken', undefined],
+  ]);
+  expect(backend.scans.every(({ seconds }) => seconds >= 0)).toBe(true);
+});
+
+test('S18: a photo sent before she chose Swimwear is taken back', async ({ page, backend }) => {
+  backend.failSaves = ['item'];
+  await scannerSees(page, KURTI);
+  await signIn(page);
+  await scan(page);
+  await button(page, 'Save to my closet').click();
+  await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
+  expect(backend.photos.size).toBe(1);
+  await button(page, 'Another kind').click();
+  await button(page, 'More').click();
+  await button(page, 'Swimwear').click();
+  backend.failSaves = ['photo delete'];
+  await button(page, 'Save to my closet').click();
+  await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
+  expect(backend.items.size).toBe(0);
+  await button(page, 'Save to my closet').click();
+  await expect(page.getByText(/ is saved\./)).toBeVisible();
+  expect(backend.photos.size).toBe(0);
 });

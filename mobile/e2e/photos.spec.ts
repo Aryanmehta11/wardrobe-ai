@@ -189,7 +189,8 @@ test('ten at a time: more are left out and she is told, and the next ten join th
   // Finished ones make room for the next lot; those to check stay.
   await button(page, 'Add more photos').click();
   await choosePhoto(page, 2);
-  await expect(title(page, '6 photos added')).toBeVisible();
+  await expect(title(page, '2 photos added')).toBeVisible();
+  await expect(page.getByRole('button', { name: /, Please check$/ })).toHaveCount(4);
   await expect.poll(() => backend.items.size).toBe(22);
 });
 
@@ -267,3 +268,57 @@ declare global {
     awake?: boolean;
   }
 }
+
+for (const kinds of [['swimwear', 'crop_top', 'kurti'], ['crop_top', 'swimwear', 'kurti']] as Scan['kinds'][]) {
+  test(`S18: a photo that may be swimwear (${kinds[0]} first) stays on the phone until she says what it is`, async ({ page, backend }) => {
+    await scannerSeesEach(page, [TEN[1], { ...KURTI, kinds, sure: false }]);
+    await signIn(page);
+    await addPhotos(page, 2);
+    await expect(says(page, DONE)).toBeVisible();
+    expect(backend.items.size).toBe(1);
+    expect(backend.photos.size).toBe(1);
+    await page.reload();
+    await button(page, 'See your photos').click();
+    await button(page, 'Photo 2, Please check').click();
+    await expect(page.locator('img[src^="data:image/webp"]').filter({ visible: true })).toHaveCount(1); // she can see which one it is
+    await button(page, 'Kurti').click();
+    await button(page, 'Save to my closet').click();
+    await expect(page.getByText(/ is saved\./)).toBeVisible();
+    expect([...backend.items.values()].map((i) => [i.kind, !!i.photo_path])).toEqual([['kurti', true], ['kurti', true]]);
+    expect(backend.photos.size).toBe(2);
+    await button(page, 'Done').click();
+    await expect(page.getByLabel(/Please check/)).toHaveCount(0);
+  });
+}
+
+test('B11: a photo that did not work stays in the list until it is saved or she leaves it out', async ({ page, backend }) => {
+  await scannerSeesEach(page, [TEN[1], { ...KURTI, problem: 'dark' }, KURTI]);
+  await signIn(page);
+  await addPhotos(page, 2);
+  const dark = button(page, 'Photo 2, Too dark, retake');
+  await dark.click();
+  await button(page, 'Take it again').click();
+  await button(page, 'Close').click();
+  await expect(title(page, '2 photos added')).toBeVisible();
+  // Filling it in halfway waits in Closet, and the photo leads back to it.
+  await dark.click();
+  await button(page, 'Fill in the details myself').click();
+  await button(page, 'Shirt').click();
+  await button(page, 'Back').click();
+  await dark.click();
+  await expect(title(page, 'Shirt')).toBeVisible();
+  // A better photo takes its place.
+  await button(page, 'Scan again').click();
+  await choosePhoto(page, 1, 2);
+  await button(page, 'Save to my closet').click();
+  await button(page, 'Done').click();
+  await expect(dark).toHaveCount(0);
+  expect(backend.items.size).toBe(2);
+
+  await button(page, 'Add more photos').click();
+  await choosePhoto(page, 2);
+  await button(page, 'Photo 2, Too dark, retake').click();
+  await button(page, 'Leave this photo out').click();
+  await expect(title(page, '1 photo added')).toBeVisible();
+  await expect(page.getByLabel(/Too dark/)).toHaveCount(0);
+});

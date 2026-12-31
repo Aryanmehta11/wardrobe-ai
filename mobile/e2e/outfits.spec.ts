@@ -385,3 +385,44 @@ test('O1: deleting an outfit she opened from a piece leads to her outfits, not a
   await tab(page, 'Closet').click();
   await expect(title(page, "Rhea's closet")).toBeVisible();
 });
+
+test("an outfit whose bottom turns out to be a top says so, is not suggested, and can be put right", async ({ page, backend }) => {
+  addPieces(backend, ['kurti', 'mustard', { occasions: ['office'] }], ['leggings', 'black'], ['flats', 'black'], ['trousers', 'navy']);
+  addOutfit(backend, 'a', { upper: '1', lower: '2', footwear: '3' }, { name: 'Monday', made_by: 'her' });
+  await signIn(page);
+  await expect(look(page, 'Mustard kurti, black leggings, black flats')).toBeVisible();
+  await seeAll(page);
+  await button(page, 'Black leggings').click();
+  await button(page, 'Details').click();
+  await button(page, 'Fix details').click();
+  await button(page, 'Another kind').click();
+  await button(page, 'Tops').click();
+  await button(page, 'Tunic').click();
+  await button(page, 'Save changes').click();
+  await expect(title(page, 'Black tunic')).toBeVisible();
+  await button(page, 'Back').click();
+  await button(page, 'Back').click();
+  await button(page, 'Back').click();
+  await expect(look(page, 'Mustard kurti, navy trousers, black flats')).toBeVisible(); // two tops are no outfit
+
+  await tab(page, 'Outfits').click();
+  await button(page, 'Monday, not worn yet').click();
+  await expect(says(page, 'You changed what one of these pieces is, so it no longer fits in this outfit. Choose another and save.')).toBeVisible();
+  await expect(says(page, 'Choose a top and a bottom to save it.')).toBeVisible();
+  await expect(page.getByRole('button', { pressed: true }).filter({ visible: true })).toHaveCount(2); // the kurti and the flats
+  await button(page, 'Navy trousers').filter({ visible: true }).click();
+  await page.getByLabel('Name').fill('Tuesday');
+  await button(page, 'Save changes').click();
+  await expect(title(page, 'Tuesday')).toBeVisible();
+  await expect(says(page, 'You changed what one of these pieces is, so it no longer fits in this outfit. Choose another and save.')).toHaveCount(0);
+  expect(saved(backend)).toMatchObject([{ name: 'Tuesday', items: [{ item_id: '1', slot: 'upper' }, { item_id: '4', slot: 'lower' }, { item_id: '3', slot: 'footwear' }] }]);
+});
+
+test('a favourite outfit that cannot be worn now is not called no favourites', async ({ page, backend }) => {
+  addPieces(backend, ['kurti', 'mustard', { fits_now: false }], ['trousers', 'navy']);
+  addOutfit(backend, 'a', { upper: '1', lower: '2' }, { is_favourite: true });
+  await signIn(page);
+  await button(page, 'Favourites').click();
+  await expect(says(page, "Your favourite outfit isn't ready to wear right now. You can open it in Outfits.")).toBeVisible();
+  await expect(title(page, 'No favourites yet')).toHaveCount(0);
+});

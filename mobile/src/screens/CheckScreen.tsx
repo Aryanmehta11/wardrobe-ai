@@ -1,8 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Icon } from '../components/Art';
 import Button from '../components/Button';
 import Choice from '../components/Choice';
 import { capital, color, font, HEADING_MAX_SCALE, SWATCH } from '../look';
@@ -14,9 +15,9 @@ const DRESSY: [Dressiness, string][] = [[1, 'Simple'], [2, 'Dressy'], [3, 'Heavy
 const ALL_KINDS = Object.keys(KINDS) as Kind[];
 const ALL_COLOURS = Object.keys(SWATCH) as Colour[];
 
-type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; /** The scanner wasn't sure, so saving also says it is right. */ checking?: boolean; photoPath?: string };
+type Props = { draft: Draft; saving: 'idle' | 'busy' | 'failed'; onChange: (draft: Draft) => void; onSave: () => void; onBack: () => void; /** The other way out: back to the camera, or leaving a saved piece as it was. */ onOther: () => void; saved?: boolean; /** The scanner wasn't sure, so saving also says it is right. */ checking?: boolean; photoPath?: string };
 
-export default function CheckScreen({ draft, saving, onChange, onSave, onOther, saved = false, checking = false, photoPath }: Props) {
+export default function CheckScreen({ draft, saving, onChange, onSave, onBack, onOther, saved = false, checking = false, photoPath }: Props) {
   const insets = useSafeAreaInsets();
   const { kind, colour, kinds, colours, patterned, accent, dressiness, moods, cutout } = draft;
   const [allKinds, setAllKinds] = useState(!kinds.length);
@@ -31,6 +32,7 @@ export default function CheckScreen({ draft, saving, onChange, onSave, onOther, 
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <View style={[styles.picture, { paddingTop: insets.top + 12 }]}>
           {cutout && <Image source={{ uri: cutout, cacheKey: photoPath }} style={styles.image} contentFit="contain" alt="Your piece" />}
+          {saving !== 'busy' && <Pressable role="button" aria-label="Back" onPress={onBack} style={[styles.back, { top: insets.top + 12 }]}><Icon name="back" color={color.ink} /></Pressable>}
         </View>
         <View style={styles.details}>
           <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{pieceName(draft) || 'What is it?'}</Text>
@@ -107,6 +109,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.white },
   picture: { height: 320, paddingBottom: 16, backgroundColor: '#F6EFF4' },
   image: { flex: 1 },
+  back: { position: 'absolute', left: 16, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: color.white },
   details: { padding: 20, gap: 22 },
   title: { fontFamily: font.heading, fontSize: 28, lineHeight: 33, color: color.ink },
   note: { fontFamily: font.text, fontSize: 16, lineHeight: 22, color: color.inkSoft },

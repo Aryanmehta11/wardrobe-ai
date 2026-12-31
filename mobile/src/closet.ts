@@ -42,7 +42,9 @@ export async function listPieces(): Promise<Piece[]> {
   const addresses = new Map(signed.data.map(({ path, signedUrl }) => [path, signedUrl]));
   return data.map(({ id, kind, main_colour, accent_colour, pattern, dressiness, occasions, is_favourite, fits_now, needs_check, photo_path }) => ({
     id, kind, colour: main_colour, accents: accent_colour ? [accent_colour] : [], patterned: pattern === 'patterned', dressiness, moods: occasions,
-    favourite: is_favourite, fitsNow: fits_now, needsCheck: needs_check, photoPath: photo_path, photo: addresses.get(photo_path) ?? null,
+    favourite: is_favourite, fitsNow: fits_now, needsCheck: needs_check,
+    // A file that is gone has no address, so the piece is drawn instead.
+    photoPath: addresses.get(photo_path) ? photo_path : null, photo: addresses.get(photo_path) ?? null,
   }));
 }
 
@@ -61,14 +63,29 @@ async function noteCorrections(draft: Draft) {
 }
 
 /** Saves her answers from the Fix screen. `scanned` means the draft still holds the scanner's own guesses. */
-export async function fixPiece({ id, photoPath }: Piece, draft: Draft, scanned: boolean) {
-  const { kind, colour, dressiness, moods } = draft;
-  const forget = kind === 'swimwear' && photoPath;
+export async function fixPiece(piece: Piece, draft: Draft, scanned: boolean): Promise<Piece> {
+  const { kind, colour, patterned, accent, dressiness, moods } = draft;
+  const forget = kind === 'swimwear' && piece.photoPath;
+  if (forget) await removePhoto(forget);
   const changes = { kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, needs_check: false, ...(forget && { photo_path: null }) };
-  const { error } = await supabase.from('items').update(changes).eq('id', id);
+  const { error } = await supabase.from('items').update(changes).eq('id', piece.id);
   if (error) throw error;
   if (scanned) void noteCorrections(draft).catch(() => {});
-  if (forget) await supabase.storage.from(PHOTOS).remove([forget]);
+  return {
+    ...piece, kind: kind!, colour: colour!, accents: patterned && accent ? [accent] : [], patterned, dressiness, moods, needsCheck: false,
+    ...(forget && { photoPath: null, photo: null }),
+  };
+}
+
+/** Swimwear photos go before the piece is saved, so nothing is called saved while its photo is still online. */
+async function removePhoto(path: string) {
+  const { error } = await supabase.storage.from(PHOTOS).remove([path]);
+  if (error) throw error;
+}
+
+/** Notes a scan that led to no piece. It only helps us improve the scanner, so nothing waits for this. */
+export function noteScan(result: 'failed' | 'retaken', seconds: number, reason?: string) {
+  void supabase.from('scan_log').insert({ result, seconds, reason }).then(() => {}, () => {});
 }
 
 /** The pairs she said "Not for me" to, each for one mood. */
@@ -194,11 +211,10 @@ export async function replacePhoto({ id, photoPath }: Piece, path: string, cutou
 export async function savePiece(userId: string, draft: Draft, needsCheck = false): Promise<Piece> {
   const { id, kind, colour, patterned, accent, kinds, dressiness, moods, seconds } = draft;
   const cutout = kind === 'swimwear' ? null : draft.cutout; // private: noted by name and colour only
-  let photo_path: string | null = null;
-  if (cutout) {
-    photo_path = `${userId}/${id}.webp`;
-    await upload(photo_path, cutout);
-  }
+  const path = `${userId}/${id}.webp`;
+  const photo_path = cutout && path;
+  if (cutout) await upload(path, cutout);
+  else if (draft.cutout) await removePhoto(path); // an earlier try may have sent it, before she chose Swimwear
   const { error } = await supabase.from('items').upsert({ id, kind, main_colour: colour, ...patternOf(draft), dressiness, occasions: moods, photo_path, needs_check: needsCheck });
   if (error) throw error;
 

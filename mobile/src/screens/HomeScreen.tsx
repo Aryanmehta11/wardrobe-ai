@@ -127,6 +127,9 @@ function Ready({ clothes, mood, disliked, saved, onDislike, onSwap }: ReadyProps
     );
   }
   if (mood === 'favourites') {
+    if (!clothes.some(({ favourite }) => favourite) && saved.some(({ favourite }) => favourite)) {
+      return <Panel title="Your favourites" text="Your favourite outfit isn't ready to wear right now. You can open it in Outfits." pieces={[]} />;
+    }
     return clothes.some(({ favourite }) => favourite)
       ? <Panel title="Your favourites" text="Nothing in your closet makes an outfit with them yet. Scan more clothes to go with them." pieces={[]} />
       : <Panel title="No favourites yet" text="Open a piece and tap its heart to keep it here." pieces={[]} />;

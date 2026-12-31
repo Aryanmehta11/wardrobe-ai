@@ -31,6 +31,8 @@ export class Backend {
   items = new Map<string, any>();
   photos = new Map<string, number>();
   corrections: any[] = [];
+  /** How her scans went, for the owner's report. */
+  scans: any[] = [];
   disliked: { item_a: string; item_b: string; occasion: string }[] = [];
   /** Saved outfits, oldest first, with their pieces and the days worn. */
   outfits = new Map<string, { id: string; name: string | null; occasion: string; made_by: string; is_favourite: boolean; items: { item_id: string; slot: string }[]; worn: string[] }>();
@@ -190,6 +192,7 @@ export class Backend {
         this.corrections.push(...call.body);
         return route.fulfill({ status: 201, headers });
       case 'POST /rest/v1/scan_log':
+        this.scans.push(call.body);
         return route.fulfill({ status: 201, headers });
       case 'POST /storage/v1/object/sign/clothes':
         return json(200, call.body.paths.map((path: string) => ({ path, error: null, signedURL: `/object/sign/clothes/${path}?token=t` })));

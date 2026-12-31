@@ -13,11 +13,14 @@ export interface AddedPhoto {
   id: string; // also the piece's id, so saving twice cannot add it twice
   /** This phone's copy of the photo, until it isn't needed any more. */
   photo: string | null;
-  state: 'waiting' | 'saved' | 'failed' | NonNullable<Scan['problem']>;
+  /** 'private': it may be swimwear, so it stays on this phone until she says what it is. */
+  state: 'waiting' | 'saved' | 'failed' | 'private' | NonNullable<Scan['problem']>;
   /** Scans that were started and never ended. */
   tries: number;
   /** What the scanner guessed, once it is saved. */
   guesses?: Pick<Draft, 'kinds' | 'colours'>;
+  /** From an earlier lot, and still here because she has something to do. */
+  earlier?: boolean;
 }
 
 export const AT_ONCE = 10;
@@ -77,6 +80,10 @@ export function usePhotos(userId: string, closet: Closet) {
     // It was saved last time but the answer got lost, and she may have changed the piece since.
     if (use.current.find(id)) return finish();
     const { kinds, colours, cutout, sure } = seen;
+    if (kinds.includes('swimwear')) {
+      await change(id, { state: 'private', tries: 0 });
+      return true;
+    }
     try {
       const piece = await savePiece(userId, startDraft(id, { kinds, colours, cutout, seconds: (Date.now() - started) / 1000 }), !sure);
       use.current.onSaved(piece);
@@ -129,7 +136,9 @@ export function usePhotos(userId: string, closet: Closet) {
   const add = useCallback(async (picked: string[]) => {
     setSaid(picked.length > AT_ONCE ? `Only the first ${AT_ONCE} were added. Choose the rest next.` : '');
     // Finished ones make room. Those she still has to check stay.
-    await write(latest.current.filter(({ id, state }) => state !== 'saved' || use.current.find(id)?.needsCheck));
+    const stay = latest.current.filter(({ id, state }) => state !== 'saved' || use.current.find(id)?.needsCheck);
+    await write(stay.map((p) => (p.state === 'waiting' ? p : { ...p, earlier: true })));
+    picked.slice(AT_ONCE).forEach(dropPhoto);
     let lost = 0;
     for (const uri of picked.slice(0, AT_ONCE)) {
       const id = randomUUID();
@@ -139,6 +148,7 @@ export function usePhotos(userId: string, closet: Closet) {
         await write([...latest.current, { id, photo, state: 'waiting', tries: 0 }]);
         work();
       } catch {
+        dropPhoto(uri);
         lost++;
       }
     }

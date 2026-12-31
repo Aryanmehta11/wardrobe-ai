@@ -43,7 +43,7 @@ const KURTAS: Kind[] = ['kurti', 'long_kurta', 'short_kurta'];
 const TOO_SPORTY: Kind[] = ['sneakers', 'sports_shoes', 'slippers', 'boots'];
 const TOO_DRESSY_FOR_SPORTY: Kind[] = ['saree', 'draped_saree', 'anarkali', 'gown', 'ghagra', 'sharara'];
 
-const area = (p: Piece): Area => KINDS[p.kind].area;
+const area = (p: { kind: Kind }): Area => KINDS[p.kind].area;
 const indian = (p: Piece) => KINDS[p.kind].origin === 'indian';
 const isSaree = (p: Piece) => SAREES.includes(p.kind);
 export const inOrder = <P extends Piece>(pieces: P[]) => [...pieces].sort((x, y) => ORDER.indexOf(area(x)) - ORDER.indexOf(area(y)));
@@ -149,10 +149,14 @@ function freshFirst(outfits: Outfit[], saved: SavedOutfit[]): Outfit[] {
 export const findSaved = (saved: SavedOutfit[], { mood, pieces }: Pick<Outfit, 'mood' | 'pieces'>) =>
   saved.find((o) => o.mood === mood && o.pieces.length === pieces.length && pieces.every(({ id }) => o.pieces.includes(id)));
 
+/** One piece for each part. After she changes what a piece is, a saved outfit can hold two tops, or a jacket for a skirt. */
+export const onePerPart = <P extends { kind: Kind }>(pieces: P[]) =>
+  pieces.filter((p, i) => ORDER.includes(area(p)) && pieces.findIndex((other) => area(other) === area(p)) === i);
+
 /** A saved outfit as a suggestion, unless one of its pieces is gone or doesn't fit. */
 function fromSaved({ mood, byHer, pieces: ids }: SavedOutfit, closet: Piece[]): Outfit[] {
   const pieces = ids.flatMap((id) => closet.find((p) => p.id === id && p.fitsNow) ?? []);
-  if (pieces.length < ids.length) return [];
+  if (onePerPart(pieces).length < ids.length) return [];
   const why = whyTogether(pieces, mood);
   return [{ mood, pieces, score: 0, missing: [], reason: byHer ? `Your own choice. ${why}`.trim() : why }];
 }

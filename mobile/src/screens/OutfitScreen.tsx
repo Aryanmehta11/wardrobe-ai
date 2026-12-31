@@ -9,9 +9,9 @@ import KeepBar from '../components/KeepBar';
 import { clothesNames, Look as Clothes, Photo } from '../components/Outfit';
 import Row from '../components/Row';
 import { capital, color, font, HEADING_MAX_SCALE, MOOD } from '../look';
-import { KINDS } from '../matching/catalog';
+import { KINDS, type Area } from '../matching/catalog';
 import { wornWords } from '../matching/days';
-import { findSaved, inOrder, swapParts, whyTogether, type SavedOutfit } from '../matching/suggest';
+import { findSaved, inOrder, onePerPart, swapParts, whyTogether, type SavedOutfit } from '../matching/suggest';
 import { useLargeText } from '../platform';
 import { pieceName } from '../scan/draft';
 import type { Look } from '../useCloset';
@@ -40,7 +40,7 @@ export default function OutfitScreen({ start, tapped, outfit, saved, closet, onB
   const { width, height } = useWindowDimensions();
   const large = useLargeText();
   const { mood } = start;
-  const [pieces, setPieces] = useState(start.pieces);
+  const [pieces, setPieces] = useState(() => onePerPart(start.pieces));
   /** What she typed, until it is saved. */
   const [typed, setTyped] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -53,6 +53,10 @@ export default function OutfitScreen({ start, tapped, outfit, saved, closet, onB
 
   const now = outfit ? outfit.pieces.flatMap((id) => closet.find((p) => p.id === id) ?? []) : start.pieces;
   const swapped = !same(pieces, now);
+  /** She has since changed what one of its pieces is, so two are tops, or one is a jacket. */
+  const broken = onePerPart(now).length < now.length;
+  const has = (area: Area) => pieces.some((p) => KINDS[p.kind].area === area);
+  const whole = has('full') || (has('upper') && has('lower'));
   const name = typed ?? outfit?.name ?? '';
   const changed = !!outfit && (swapped || name.trim() !== (outfit.name ?? ''));
   const look: Look = { mood, pieces, byHer: swapped };
@@ -93,7 +97,8 @@ export default function OutfitScreen({ start, tapped, outfit, saved, closet, onB
           <View style={{ gap: 4 }}>
             <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{outfit ? outfit.name ?? words : 'Swap pieces'}</Text>
             {outfit && <Text style={styles.text}>For {MOOD[mood].occasion}. {wornWords(outfit.worn[0])}.</Text>}
-            <View aria-live="polite" collapsable={false}><Text style={styles.why}>{whyTogether(pieces, mood) || 'Your own choice.'}</Text></View>
+            <View aria-live="polite" collapsable={false}>{(whole || !broken) && <Text style={styles.why}>{whyTogether(pieces, mood) || 'Your own choice.'}</Text>}</View>
+            {broken && <Text style={styles.changed}>You changed what one of these pieces is, so it no longer fits in this outfit. Choose another and save.</Text>}
           </View>
           {parts.map(({ area, options }) => (
             <View key={area} style={{ gap: 8 }}>
@@ -148,7 +153,11 @@ export default function OutfitScreen({ start, tapped, outfit, saved, closet, onB
       </ScrollView>
       <View style={{ paddingHorizontal: 20 }} aria-live="assertive" collapsable={false}>{problem !== '' && <Text style={styles.problem}>{problem}</Text>}</View>
       {changed ? (
-        <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}><Button kind="main" label={busy ? 'Saving…' : 'Save changes'} busy={busy} onPress={() => void save()} /></View>
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
+          {broken && !whole
+            ? <Text style={styles.missing}>Choose a top and a bottom to save it.</Text>
+            : <Button kind="main" label={busy ? 'Saving…' : 'Save changes'} busy={busy} onPress={() => void save()} />}
+        </View>
       ) : (
         <KeepBar
           key={pieces.map(({ id }) => id).join()}
@@ -172,6 +181,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: font.heading, fontSize: 24, lineHeight: 29, color: color.ink },
   text: { fontFamily: font.text, fontSize: 16, lineHeight: 22, color: '#5F5869' },
   why: { fontFamily: font.button, fontSize: 16, lineHeight: 22, color: color.ink },
+  changed: { paddingTop: 4, fontFamily: font.button, fontSize: 15, lineHeight: 20, color: color.plumDark },
+  missing: { textAlign: 'center', paddingVertical: 12, fontFamily: font.text, fontSize: 16, color: color.inkSoft },
   part: { fontFamily: font.button, fontSize: 15, color: '#5F5869' },
   option: { minHeight: 90, alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingTop: 10, paddingBottom: 8, paddingHorizontal: 4, borderWidth: 2, borderColor: '#DEDBE3', borderRadius: 16, backgroundColor: color.white },
   on: { borderColor: color.plum, backgroundColor: '#F8E6EE' },

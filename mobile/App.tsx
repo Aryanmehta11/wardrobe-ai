@@ -28,6 +28,7 @@ export default function App() {
           returning={view.at === 'welcome back' ? view.name : undefined}
           state={signInState}
           onSignIn={signIn}
+          onClear={signOut}
         />
       )}
     </SafeAreaProvider>

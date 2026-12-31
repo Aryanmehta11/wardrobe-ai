@@ -106,6 +106,11 @@ end $$;
 revoke execute on function public.save_outfit(uuid, text, text, text, jsonb) from public, anon;
 grant execute on function public.save_outfit(uuid, text, text, text, jsonb) to authenticated;
 
+-- Another phone can stay signed in for an hour after the account is deleted, and nobody could ever remove a photo it sent then.
+alter policy "Your own photos" on storage.objects
+  with check (bucket_id = 'clothes' and (storage.foldername(name))[1] = (select auth.uid())::text
+    and exists (select from public.profiles where id = (select auth.uid())));
+
 -- Deletes whoever is signed in, and by cascade every row they have. It takes no id, so it can never reach anyone else.
 -- It needs extra power because the app may not touch the sign-in table. The app removes the photos first.
 create function public.delete_my_account() returns void

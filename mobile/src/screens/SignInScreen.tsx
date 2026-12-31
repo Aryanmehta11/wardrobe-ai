@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KurtiRail, Logo } from '../components/Art';
@@ -18,17 +18,26 @@ const MESSAGES = {
   failed: "Google sign-in didn't work, so please try again.",
 };
 
-type Props = { returning?: string; state: SignInState; onSignIn: () => void };
+// Welcome back also has the way to clear the phone.
+const CLEAR_HEIGHT = 70;
+
+type Props = { returning?: string; state: SignInState; onSignIn: () => void; /** Erases what the last person left on this phone. */ onClear: () => Promise<void> };
 
 /** Welcome, or Welcome back when `returning` holds her first name ('' if unknown). */
-export default function SignInScreen({ returning, state, onSignIn }: Props) {
+export default function SignInScreen({ returning, state, onSignIn, onClear }: Props) {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const busy = state === 'busy';
-  const message = MESSAGES[state];
+  const [asking, setAsking] = useState(false);
+  const [notCleared, setNotCleared] = useState(false);
+  const message = notCleared ? "Clearing didn't work, so please try again." : asking ? '' : MESSAGES[state];
+  const clear = () => {
+    setNotCleared(false);
+    onClear().catch(() => setNotCleared(true));
+  };
 
   // The picture gives way on short phones and with large text, so the button stays in reach.
-  const words = (WORDS_HEIGHT + (message ? MESSAGE_HEIGHT : 0)) * fontScale;
+  const words = (WORDS_HEIGHT + (returning === undefined ? 0 : asking ? 3 * CLEAR_HEIGHT : CLEAR_HEIGHT) + (message ? MESSAGE_HEIGHT : 0)) * fontScale;
   const artHeight = Math.min((width * 440) / 390, height - insets.top - insets.bottom - words);
 
   return (
@@ -59,7 +68,14 @@ export default function SignInScreen({ returning, state, onSignIn }: Props) {
         <View style={styles.action}>
           {/* Always present, so screen readers announce the message. Android ignores aria-live on Text, and drops a View that does nothing else unless told not to. */}
           <View aria-live="assertive" collapsable={false}>{message !== '' && <Text style={styles.message}>{message}</Text>}</View>
-          <Button kind="onPlum" label={busy ? 'Signing in…' : 'Continue with Google'} busy={busy} onPress={onSignIn} />
+          {asking ? (
+            <View style={{ gap: 12 }}>
+              <Text style={styles.message}>This removes {returning ? `${returning}'s` : 'the'} clothes from this phone, and anything not saved yet. What is saved online stays there.</Text>
+              <Button kind="onPlum" label="Clear this phone" onPress={clear} />
+              <Button kind="onDark" label="Keep them" onPress={() => setAsking(false)} />
+            </View>
+          ) : <Button kind="onPlum" label={busy ? 'Signing in…' : 'Continue with Google'} busy={busy} onPress={onSignIn} />}
+          {returning !== undefined && !asking && !busy && <View style={{ marginTop: 12 }}><Button kind="onDark" label="Not you? Clear this phone" onPress={() => setAsking(true)} /></View>}
           {returning === undefined && (
             <Text style={styles.privacy}>Only you and the app's owner can see your closet.</Text>
           )}

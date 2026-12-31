@@ -163,6 +163,8 @@ create temp table b_before as select * from pg_temp.rows_of('bbbbbbbb-0000-0000-
 set role authenticated;
 delete from storage.objects where bucket_id = 'clothes'; -- the app does this first, through the storage API
 select public.delete_my_account();
+-- Her other phone may stay signed in for an hour. A photo it sends now could never be removed.
+select pg_temp.refused($$insert into storage.objects (bucket_id, name) values ('clothes', 'aaaaaaaa-0000-0000-0000-000000000000/late.webp')$$, '42501', 'A7 nothing can be added to a deleted account''s folder');
 reset role;
 select pg_temp.check((select max(held) from pg_temp.rows_of('aaaaaaaa-0000-0000-0000-000000000000')) = 0, 'A7 every row is gone');
 select pg_temp.check((select array_agg(id::text) from auth.users) = array['bbbbbbbb-0000-0000-0000-000000000000'], 'A7 her sign-in is gone, and only hers');

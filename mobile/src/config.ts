@@ -12,7 +12,7 @@ export const BACKEND_URL = 'https://wardrobe-ai-backend-ul6t.onrender.com';
  * env var on the deployed backend. Leave empty for local dev (backend with
  * no APP_SECRET set accepts everything).
  */
-export const APP_SECRET = 'robertlewandoskibutmessiisbetter';
+export const APP_SECRET = '';
 
 /** How long to wait for the auto-tagging backend before falling back to manual tagging. */
 export const TAG_TIMEOUT_MS = 20000;

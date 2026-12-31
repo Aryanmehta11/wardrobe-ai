@@ -207,6 +207,24 @@ test.describe('Reopening', () => {
 });
 
 test.describe('Signing out', () => {
+  test('A8: someone else can clear this phone from Welcome back', async ({ page, context, backend }) => {
+    await signIn(page);
+    backend.refresh = 'rejected';
+    await hoursLater(context, backend);
+    await page.reload();
+    await page.getByRole('button', { name: 'Not you? Clear this phone' }).click();
+    await expect(page.getByText(/^This removes Rhea's clothes from this phone/)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep them' }).click();
+    expect(Object.fromEntries(await savedOnPhone(page))).toHaveProperty('person');
+    await page.getByRole('button', { name: 'Not you? Clear this phone' }).click();
+    await page.getByRole('button', { name: 'Clear this phone', exact: true }).click();
+    await expect(title(page, 'Find what goes with what you own')).toBeVisible();
+    expect(await savedOnPhone(page)).toEqual([]);
+    backend.refresh = 'ok';
+    await googleButton(page).click();
+    await expect(title(page, "Rhea's closet")).toBeVisible();
+  });
+
   test('A8: shows Welcome, clears the phone, and Back never returns to Home', async ({ page, backend }) => {
     await signIn(page);
     await page.getByRole('tab', { name: 'Rhea' }).click();

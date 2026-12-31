@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 import {
-  canMatch, deleteMyAccount, deleteOldRemovals, deleteOutfit, deletePhotos, deleteWish, fixPiece, listDisliked, listOutfits, listPieces, listWishes, replacePhoto, saveDisliked,
+  canMatch, deleteMyAccount, deleteOldRemovals, deleteOutfit, deletePhotos, deleteWish, fixPiece, listDisliked, listOutfits, listPieces, listWishes, noteScan, replacePhoto, saveDisliked,
   saveOutfit, savePiece, saveWish, updateOutfits, updatePiece, wearOutfit, type Piece, type Wish,
 } from './closet';
 import { NOT_SAVED } from './look';
@@ -13,6 +13,7 @@ import { onAppActive } from './platform';
 import { pieceName, startDraft, type Draft } from './scan/draft';
 import type { Scan } from './scan/result';
 import { loadScanner, scan } from './scan/scanner';
+import { clearPicked, dropPhoto } from './scan/waiting';
 import { phone } from './supabase';
 import { useKept } from './useKept';
 import { usePhotos, type AddedPhoto } from './usePhotos';
@@ -38,6 +39,13 @@ export type Step =
   | { at: 'piece'; id: string; said?: string }
   | { at: 'fix'; id: string; /** She came straight from her photos, and goes back there. */ checking?: boolean };
 
+const FAILED = { dark: 'too dark', nothing: 'no clothes found' };
+const OLD_COPY = "Your closet can't be reached, so this is the copy on your phone.";
+const RENEW_AFTER = 30 * 60 * 1000; // photo addresses work for an hour
+
+const draftName = (draft: Draft) => pieceName(draft).toLowerCase() || 'other piece';
+const swap = (id: string, changes: Partial<Piece>) => (shown: Piece[]) => shown.map((p) => (p.id === id ? { ...p, ...changes } : p));
+
 /** Everything between opening the closet and saving a piece. */
 export function useCloset(userId: string) {
   // Named after her, because someone else may sign in on this phone when her session ends.
@@ -60,23 +68,43 @@ export function useCloset(userId: string) {
   /** One thing to tell her on the closet or a piece; empty when all is well. */
   const [notice, setNotice] = useState('');
   const [removed, setRemoved] = useState<Piece | null>(null);
+  /** Ids of pieces on their way out. */
+  const [removing, setRemoving] = useState<string[]>([]);
+  const removingNow = useRef(new Set<string>()); // state only blocks taps after the next draw
 
-  const arrived = useRef(0);
+  const changes = useRef(0);
+  const loadedAt = useRef(0);
   const reload = useCallback(async () => {
     try {
       let latest, before;
-      do { // a list asked for before one of her photos was saved would hide that piece again
-        before = arrived.current;
+      do { // a list asked for before a change would undo that change on the screen
+        before = changes.current;
         latest = await listPieces();
-      } while (before !== arrived.current);
+      } while (before !== changes.current);
+      loadedAt.current = Date.now();
       setPieces(latest);
-      setNotice('');
-      await phone.setItem(PIECES_KEY, JSON.stringify(latest));
+      setNotice((shown) => (shown === OLD_COPY ? '' : shown));
     } catch {
       setPieces((shown) => shown ?? 'unavailable');
-      setNotice("Your closet can't be reached, so this is the copy on your phone.");
+      setNotice((shown) => shown || OLD_COPY);
     }
-  }, [PIECES_KEY]);
+  }, []);
+  /** Shows a change the server has confirmed, so it can't look lost when the whole list doesn't load. */
+  const showChange = useCallback((next: (shown: Piece[]) => Piece[]) => {
+    changes.current++;
+    setPieces((shown) => (Array.isArray(shown) ? next(shown) : shown));
+    setNotice('');
+  }, []);
+  useEffect(() => {
+    if (!Array.isArray(pieces)) return;
+    // A cut-out that was just made is too big for the phone's storage. Its address comes with the next list.
+    const copy = pieces.map((p) => (p.photo?.startsWith('data:') ? { ...p, photo: null } : p));
+    phone.setItem(PIECES_KEY, JSON.stringify(copy)).catch(() => {});
+  }, [pieces, PIECES_KEY]);
+  // After an hour away, photos further down her closet would stay blank.
+  useEffect(() => onAppActive((active) => {
+    if (active && loadedAt.current && Date.now() - loadedAt.current > RENEW_AFTER) void reload();
+  }), [reload]);
 
   const keep = useCallback((next: Draft | null) => {
     setDraft(next);
@@ -106,6 +134,11 @@ export function useCloset(userId: string) {
   }, [outfits, pieces, today]);
 
   useEffect(() => {
+    try {
+      clearPicked();
+    } catch {
+      // It is tried again at the next start.
+    }
     phone.getItem(PIECES_KEY)
       // A copy kept by an older version of the app has no pattern or fit yet.
       .then((copy) => copy && setPieces(JSON.parse(copy).map((p: Piece) => ({ ...p, accents: p.accents ?? [], patterned: p.patterned ?? false, fitsNow: p.fitsNow ?? true }))))
@@ -121,7 +154,10 @@ export function useCloset(userId: string) {
     }).catch(() => {});
   }, [reload, DRAFT_KEY, PIECES_KEY]);
 
-  const openCamera = useCallback((id?: string) => {
+  /** The waiting photo she is taking again, so that the new one takes its place in the list. */
+  const again = useRef<string | undefined>(undefined);
+  const openCamera = useCallback((id?: string, photoId?: string) => {
+    again.current = photoId;
     setSaving('idle');
     setStep({ at: 'camera', id });
     loadScanner().catch(() => {}); // a head start; scan() tries again and reports what goes wrong
@@ -131,7 +167,18 @@ export function useCloset(userId: string) {
   const lastScan = useRef<Promise<unknown>>(Promise.resolve());
   /** Scans one photo at a time, because two at once could use up the phone's memory. */
   const inTurn = useCallback((photo: string) => {
-    const seen = lastScan.current.catch(() => {}).then(() => scan(photo));
+    const seen = lastScan.current.catch(() => {}).then(async () => {
+      const started = Date.now();
+      const failed = (reason: string) => noteScan('failed', (Date.now() - started) / 1000, reason);
+      try {
+        const answer = await scan(photo);
+        if (answer.problem) failed(FAILED[answer.problem]);
+        return answer;
+      } catch (error) {
+        failed('scanner stopped');
+        throw error;
+      }
+    });
     lastScan.current = seen;
     return seen;
   }, []);
@@ -139,7 +186,7 @@ export function useCloset(userId: string) {
   /** Back to the camera. The answer to the photo she left is dropped. */
   const stopScan = useCallback((id?: string) => {
     scanRun.current++;
-    openCamera(id);
+    openCamera(id, again.current);
   }, [openCamera]);
 
   /** A new photo of a saved piece keeps its details, so only the picture is used. */
@@ -147,44 +194,44 @@ export function useCloset(userId: string) {
     setStep({ at: 'scanning', id });
     const { run, seen } = startScan(photo);
     const { problem, cutout } = await seen.catch(() => ({ problem: 'failed' as const, cutout: null }));
+    dropPhoto(photo);
     if (run !== scanRun.current) return;
     if (problem || !cutout) setStep({ at: 'problem', why: problem ?? 'nothing', id });
     // A new address each time, because the phone keeps showing the photo it knows at the old one.
     else setStep({ at: 'new photo', id, cutout, path: `${userId}/${id}-${Date.now()}.webp` });
   }, [userId, startScan]);
 
-  /** True once there is a draft of it. */
-  const read = useCallback(async (photo: string) => {
+  /** Turns a photo into a draft. `id` is given for one of her waiting photos. */
+  const read = useCallback(async (photo: string, id: string = randomUUID()) => {
     setStep({ at: 'scanning' });
     const { run, seen: answer } = startScan(photo);
     const started = Date.now();
     try {
       const { problem, ...seen } = await answer;
-      if (run !== scanRun.current) return false;
+      if (run !== scanRun.current) return;
       const seconds = (Date.now() - started) / 1000;
       // She can still use an unclear photo, but then the guesses are worth nothing.
       const { kinds, colours, cutout } = seen;
-      keep(startDraft(randomUUID(), { cutout, seconds, ...(problem ? { kinds: [], colours: [] } : { kinds, colours }) }));
+      keep(startDraft(id, { cutout, seconds, ...(problem ? { kinds: [], colours: [] } : { kinds, colours }) }));
       setStep(problem ? { at: 'problem', why: problem } : { at: 'check' });
     } catch {
-      if (run !== scanRun.current) return false;
-      keep(startDraft(randomUUID(), { kinds: [], colours: [], cutout: null, seconds: 0 }));
+      if (run !== scanRun.current) return;
+      keep(startDraft(id, { kinds: [], colours: [], cutout: null, seconds: 0 }));
       setStep({ at: 'problem', why: 'failed' });
     }
-    return true;
   }, [keep, startScan]);
 
   /** Shows a piece the server has just confirmed. */
-  const showSaved = useCallback((piece: Piece) => setPieces((shown) => (Array.isArray(shown) ? [piece, ...shown.filter(({ id }) => id !== piece.id)] : shown)), []);
+  const showSaved = useCallback((piece: Piece) => showChange((shown) => [piece, ...shown.filter(({ id }) => id !== piece.id)]), [showChange]);
   const photos = usePhotos(userId, {
     scan: inTurn,
     find: (id) => (Array.isArray(pieces) ? pieces.find((p) => p.id === id) : undefined),
-    onSaved: (piece) => {
-      arrived.current++;
-      showSaved(piece);
-    },
+    onSaved: showSaved,
     onDone: () => void reload(),
   });
+
+  /** The piece she is adding comes from one of her waiting photos. */
+  const fromList = !!draft && photos.photos.some(({ id }) => id === draft.id);
 
   const save = useCallback(async () => {
     if (!draft || saving === 'busy') return;
@@ -201,20 +248,23 @@ export function useCloset(userId: string) {
     showSaved(piece);
     setStep({ at: 'saved', piece });
     keep(null);
+    void photos.drop(piece.id); // it may be one of her waiting photos
     void reload();
-  }, [draft, saving, userId, keep, reload, showSaved]);
+  }, [draft, saving, userId, keep, reload, showSaved, photos.drop]);
 
   /** Changes a saved piece. True once it is saved. */
-  const update = useCallback(async (id: string, changes: Parameters<typeof updatePiece>[1]) => {
+  const update = useCallback(async (id: string, change: Parameters<typeof updatePiece>[1], next: (shown: Piece[]) => Piece[]) => {
     try {
-      await updatePiece(id, changes);
+      await updatePiece(id, change);
     } catch {
       setNotice(NOT_SAVED);
       return false;
     }
-    await reload();
+    showChange(next);
     return true;
-  }, [reload]);
+  }, [showChange]);
+  const setFavourite = useCallback((piece: Piece, favourite: boolean) => update(piece.id, { is_favourite: favourite }, swap(piece.id, { favourite })), [update]);
+  const setFits = useCallback((piece: Piece, fitsNow: boolean) => update(piece.id, { fits_now: fitsNow }, swap(piece.id, { fitsNow })), [update]);
 
   /** Says no to the two main pieces of an outfit together, in that mood only. True once it is saved. */
   const dislike = useCallback(async ({ mood, pieces: [a, b] }: Outfit) => {
@@ -325,7 +375,8 @@ export function useCloset(userId: string) {
   }, [userId, photos.pause, photos.resume]);
 
   const showDetails = useCallback((id: string) => {
-    setRemoved(null);
+    // From a list she has seen the way back. A slow removal may have ended while she was on a piece.
+    if (!('id' in stepNow.current)) setRemoved(null);
     setNotice('');
     setStep({ at: 'piece', id });
   }, []);
@@ -343,17 +394,18 @@ export function useCloset(userId: string) {
   /** `scanned` means the draft still holds the scanner's own guesses. */
   const saveFix = useCallback(async (piece: Piece, changed: Draft, scanned: boolean, checking?: boolean) => {
     setSaving('busy');
+    let fixed: Piece;
     try {
-      await fixPiece(piece, changed, scanned);
+      fixed = await fixPiece(piece, changed, scanned);
     } catch {
       setSaving('failed');
       return;
     }
-    await reload();
+    showChange(swap(piece.id, fixed));
     setSaving('idle');
     if (checking) leave();
     else showDetails(piece.id);
-  }, [reload, showDetails, leave]);
+  }, [showChange, showDetails, leave]);
   const usePhoto = useCallback(async (piece: Piece, path: string, cutout: string) => {
     setSaving('busy');
     try {
@@ -362,12 +414,11 @@ export function useCloset(userId: string) {
       setSaving('failed');
       return;
     }
-    setPieces((shown) => (Array.isArray(shown) ? shown.map((p) => (p.id === piece.id ? { ...p, photoPath: path, photo: cutout } : p)) : shown));
+    showChange(swap(piece.id, { photoPath: path, photo: cutout }));
     setSaving('idle');
-    setNotice('');
     setStep({ at: 'piece', id: piece.id, said: 'The new photo is saved.' });
     void reload();
-  }, [reload]);
+  }, [reload, showChange]);
   const showList = useCallback((next: List) => {
     setList(next);
     setStep({ at: next });
@@ -377,15 +428,18 @@ export function useCloset(userId: string) {
   }, [loadOutfits, loadWishes, photos.setSaid]);
   /** One photo is checked straight away. More are added while she does something else. */
   const usePicked = useCallback((picked: string[]) => {
-    if (picked.length === 1) return void read(picked[0]);
+    if (picked.length === 1 && !draft) return void read(picked[0], again.current).then(() => dropPhoto(picked[0]));
     showList('photos');
     void photos.add(picked);
-  }, [read, showList, photos.add]);
-  /** A photo that didn't work, looked at again as a single one, so she can retake it or fill in the details. */
+    // There is room to check only one piece at a time, so this photo joins the others.
+    if (picked.length === 1) photos.setSaid(`Your ${draftName(draft!)} is still waiting in Closet.`);
+  }, [draft, read, showList, photos.add, photos.setSaid]);
+  /** A photo that needs her, looked at again as a single one. It leaves the list once its piece is saved. */
   const openPhoto = useCallback(async ({ id, photo }: AddedPhoto) => {
-    if (draft) return photos.setSaid(`Finish adding your ${pieceName(draft).toLowerCase() || 'other piece'} first. It is waiting in Closet.`);
-    if (photo && (await read(photo))) await photos.drop(id);
-  }, [draft, read, photos.setSaid, photos.drop]);
+    if (draft?.id === id) return setStep({ at: 'check' });
+    if (draft) return photos.setSaid(`Finish adding your ${draftName(draft)} first. It is waiting in Closet.`);
+    if (photo) await read(photo, id);
+  }, [draft, read, photos.setSaid]);
   /** Trying other pieces in a suggestion, or opening an outfit she saved. Back returns to this screen. */
   const tryPieces = useCallback((outfit: Outfit, tapped?: string) => {
     const back: Step = tapped ? { at: 'goes with', id: tapped, mood: outfit.mood } : { at: 'closet' };
@@ -401,19 +455,35 @@ export function useCloset(userId: string) {
   const seeAll = useCallback(() => showList('clothes'), [showList]);
   const goHome = useCallback(() => showList('closet'), [showList]);
   const remove = useCallback(async (piece: Piece) => {
-    if (!(await update(piece.id, { removed_at: new Date().toISOString() }))) return;
+    if (removingNow.current.has(piece.id)) return;
+    removingNow.current.add(piece.id);
+    setRemoving([...removingNow.current]);
+    const gone = await update(piece.id, { removed_at: new Date().toISOString() }, (shown) => shown.filter(({ id }) => id !== piece.id));
+    removingNow.current.delete(piece.id);
+    setRemoving([...removingNow.current]);
+    if (!gone) return;
     setRemoved(piece);
-    leave();
+    const now = stepNow.current; // she may be doing something else by now
+    if ('id' in now && now.id === piece.id) leave();
   }, [update, leave]);
   const undoRemove = useCallback(async () => {
-    if (removed && (await update(removed.id, { removed_at: null }))) setRemoved(null);
-  }, [removed, update]);
+    if (!removed || !(await update(removed.id, { removed_at: null }, (shown) => [removed, ...shown.filter(({ id }) => id !== removed.id)]))) return;
+    setRemoved(null);
+    void reload(); // back in its old place
+  }, [removed, update, reload]);
 
-  /** Throws the photo away and starts again. */
+  /** Throws the photo away and starts again. One of her waiting photos stays in the list until a new one is saved. */
   const retake = useCallback((id?: string) => {
-    if (!id) keep(null);
-    openCamera(id);
-  }, [keep, openCamera]);
+    if (id) return openCamera(id);
+    if (draft?.kinds.length) noteScan('retaken', draft.seconds); // a failed one is already noted
+    keep(null);
+    openCamera(undefined, fromList ? draft!.id : undefined);
+  }, [draft, fromList, keep, openCamera]);
+  const leaveOut = useCallback(() => {
+    if (draft) void photos.drop(draft.id);
+    keep(null);
+    leave();
+  }, [draft, keep, leave, photos.drop]);
   const check = useCallback(() => setStep({ at: 'check' }), []);
   /** One screen back from a piece's details. */
   const leaveDetails = useCallback((id: string) => {
@@ -442,8 +512,8 @@ export function useCloset(userId: string) {
 
   return {
     pieces, disliked, outfits, outfitsOld, saved, wishes, wishesOld, step, list, draft, saving, notice, removed,
-    photos, usePicked, openPhoto,
-    openCamera, stopScan, read, readAgain, usePhoto, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, update, fix, saveFix, remove, undoRemove,
+    photos, usePicked, openPhoto, fromList, leaveOut, removing,
+    openCamera, stopScan, readAgain, usePhoto, change: keep, check, save, retake, leave, leaveDetails, seeAll, goHome, open, showDetails, dislike, setFavourite, setFits, fix, saveFix, remove, undoRemove,
     showList, setStep, tryPieces, openOutfit, saveLook, wear, favouriteOutfit, removeOutfit, setWish, deleteAccount,
   };
 }

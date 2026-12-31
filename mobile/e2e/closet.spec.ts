@@ -3,6 +3,7 @@ import { expect, signIn, test, title } from './backend';
 import { addPieces, button, seeAll } from './scanner';
 
 const piece = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const says = (page: Page, words: string) => page.getByText(words, { exact: true }).filter({ visible: true });
 const NOT_SAVED = "That isn't saved. Check your internet and try again.";
 
 test('R3, R4: her clothes by category, with the right counts', async ({ page, backend }) => {
@@ -126,4 +127,94 @@ test('N2, B7: with no connection the closet opens from the phone and changes say
   await button(page, 'Heavy').click();
   await button(page, 'Save changes').click();
   await expect(page.getByText("It isn't saved yet. Check your internet and try again.")).toBeVisible();
+});
+
+/** Answers this kind of request to the clothes table only when told to, one at a time. */
+async function hold(page: Page, method: string) {
+  const waiting: (() => void)[] = [];
+  await page.route('**/rest/v1/items*', async (route) => {
+    if (route.request().method() === method) await new Promise<void>((go) => waiting.push(go));
+    return route.fallback();
+  });
+  return waiting;
+}
+const openDetails = async (page: Page, name: string) => {
+  await piece(page, name).click();
+  await button(page, 'Details').click();
+};
+
+test('B5: a slow removal shows it is busy, happens once, and never pulls her off another screen', async ({ page, backend }) => {
+  addPieces(backend, ['trousers', 'navy'], ['jeans', 'denim']);
+  await signIn(page);
+  await openDetails(page, 'Navy trousers');
+  await button(page, "I don't have this anymore").click();
+  const waiting = await hold(page, 'PATCH');
+  await button(page, 'Remove it').evaluate((b: HTMLElement) => (b.click(), b.click()));
+  await expect(button(page, 'Removing…')).toBeDisabled();
+  await button(page, 'Back').click();
+  await button(page, 'Details').click();
+  await expect(button(page, 'Removing…')).toBeDisabled(); // still on its way when she comes back
+  await button(page, 'Back').click();
+  await button(page, 'Back').click();
+  await openDetails(page, 'Denim jeans');
+  expect(waiting).toHaveLength(1);
+  waiting[0]();
+  await expect.poll(() => !!backend.items.get('1').removed_at).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(title(page, 'Denim jeans')).toBeVisible();
+  await button(page, 'Back').click();
+  await button(page, 'Back').click();
+  await expect(piece(page, 'Navy trousers')).toHaveCount(0);
+  await button(page, 'Undo').click();
+  await expect.poll(() => waiting.length).toBe(2);
+  waiting[1]();
+  await expect(piece(page, 'Navy trousers')).toBeVisible();
+  expect(backend.items.get('1').removed_at).toBeNull();
+});
+
+test('a saved change shows even when the closet cannot be loaded again', async ({ page, backend }) => {
+  addPieces(backend, ['trousers', 'navy'], ['jeans', 'denim']);
+  await signIn(page);
+  await openDetails(page, 'Navy trousers');
+  await page.route('**/rest/v1/items*', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+  await button(page, 'Fix details').click();
+  await button(page, 'Another colour').click();
+  await button(page, 'Maroon').click();
+  await button(page, 'Save changes').click();
+  await expect(title(page, 'Maroon trousers')).toBeVisible();
+  await button(page, "I don't have this anymore").click();
+  await button(page, 'Remove it').click();
+  await expect(says(page, 'Maroon trousers removed.')).toBeVisible();
+  await expect(piece(page, 'Maroon trousers')).toHaveCount(0);
+  await button(page, 'Undo').click();
+  await expect(piece(page, 'Maroon trousers')).toBeVisible();
+  // The copy on the phone has it too.
+  await page.reload();
+  await expect(piece(page, 'Maroon trousers')).toBeVisible();
+});
+
+test('a list asked for before a change does not undo it on the screen', async ({ page, backend }) => {
+  addPieces(backend, ['trousers', 'navy'], ['jeans', 'denim']);
+  await signIn(page);
+  await openDetails(page, 'Navy trousers');
+  await button(page, "I don't have this anymore").click();
+  await button(page, 'Remove it').click();
+  await expect(button(page, 'Undo')).toBeVisible();
+  // This list is read on the server now, and reaches her only after the next change.
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  let lists = 0;
+  await page.route('**/rest/v1/items*', async (route) => {
+    if (route.request().method() !== 'GET' || lists++) return route.fallback();
+    const old = [...backend.items.values()].map((i) => ({ ...i }));
+    await held;
+    await route.fulfill({ json: old, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await button(page, 'Undo').click();
+  await openDetails(page, 'Navy trousers');
+  await button(page, "Doesn't fit right now").click();
+  await expect(says(page, 'Paused: not suggested until it fits again.')).toBeVisible();
+  go();
+  await page.waitForTimeout(400);
+  await expect(says(page, 'Paused: not suggested until it fits again.')).toBeVisible();
 });

@@ -42,7 +42,7 @@ export function photoNews(tiles: Tile[], working: boolean) {
   ].filter(Boolean).join(' ');
 }
 
-const LABELS = { dark: 'Too dark, retake', nothing: 'No clothes found, retake', failed: "Didn't work, try again" };
+const LABELS = { dark: 'Too dark, retake', nothing: 'No clothes found, retake', failed: "Didn't work, try again", private: 'Please check' };
 const TONES = {
   ready: { back: '#F6EFF4', text: '#2E5A3C' },
   check: { back: '#FAEFD0', text: '#7A4B00' },
@@ -54,6 +54,8 @@ type Props = {
   tiles: Tile[];
   /** False when these are only older pieces to check. */
   added: boolean;
+  /** How many came with the photos she added last. */
+  fresh: number;
   working: boolean;
   said: string;
   onBack: () => void;
@@ -66,13 +68,13 @@ type Props = {
 };
 
 /** How her added photos are doing, and which ones need her. */
-export default function PhotosScreen({ tiles, added, working, said, onBack, onOpen, onCheck, onProblem, onRetry, onMore, onSeeAll }: Props) {
+export default function PhotosScreen({ tiles, added, fresh, working, said, onBack, onOpen, onCheck, onProblem, onRetry, onMore, onSeeAll }: Props) {
   const insets = useSafeAreaInsets();
   const columns = useLargeText() ? 2 : 3;
   const width = (useWindowDimensions().width - 40 - 10 * (columns - 1)) / columns;
   const waiting = waitingIn(tiles);
   const stuck = waiting > 0 && !working;
-  const title = !tiles.length ? 'All done' : added ? `${count(tiles.length, 'photo')} added` : `${count(tiles.length, 'piece')} to check`;
+  const title = !tiles.length ? 'All done' : fresh ? `${count(fresh, 'photo')} added` : `${count(tiles.length, 'piece')} to check`;
   const words = stuck ? notSaved(waiting)
     : waiting ? 'Keep Wardrobe AI open until these are done. Ready ones are already in your closet.'
       : !tiles.length ? 'There is nothing left to check.'
@@ -120,7 +122,7 @@ export default function PhotosScreen({ tiles, added, working, said, onBack, onOp
 
 function PhotoTile({ tile: { photo, piece }, number, stuck, onPress }: { tile: Tile; number: number; stuck: boolean; onPress: () => void }) {
   const waiting = photo?.state === 'waiting';
-  const tone = TONES[piece ? (piece.needsCheck ? 'check' : 'ready') : waiting ? 'waiting' : 'problem'];
+  const tone = TONES[piece ? (piece.needsCheck ? 'check' : 'ready') : waiting ? 'waiting' : photo?.state === 'private' ? 'check' : 'problem'];
   const name = piece ? ideaName(piece) : waiting ? 'New photo' : `Photo ${number}`;
   const label = piece ? (piece.needsCheck ? 'Please check' : 'Ready') : waiting ? (stuck ? 'Not saved yet' : 'Still working') : LABELS[photo!.state as keyof typeof LABELS];
   const inside = (

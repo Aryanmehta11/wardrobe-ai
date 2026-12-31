@@ -131,3 +131,12 @@ test('N1: closing a scan that is still running goes back to the camera, and its 
   await expect(title(page, 'Mustard kurti')).toBeVisible();
   expect(backend.items.size).toBe(0);
 });
+
+test('an idea on the wishlist is shown worn with the piece it was for', async ({ page, backend }) => {
+  addPieces(backend, ['shirt', 'white']);
+  backend.wishes = [{ kind: 'palazzo', colour: 'beige', matched_item_id: '1' }, { kind: 'jeans', colour: 'denim', matched_item_id: null }];
+  await signIn(page);
+  await openWishlist(page);
+  await expect(page.getByRole('img', { name: 'White shirt, beige palazzo', exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Denim jeans', exact: true })).toBeVisible();
+});

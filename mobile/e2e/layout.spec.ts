@@ -195,6 +195,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await page.evaluate(() => window.finishScan!());
       await expect(button(page, 'Try again')).toBeVisible();
       await check('photos-not-saved');
+      await page.evaluate((dark) => (window.testScan = async () => dark), { ...KURTI, problem: 'dark' } as Scan);
+      await button(page, 'Photo 3, Too dark, retake').click();
+      await expect(button(page, 'Leave this photo out')).toBeVisible();
+      await check('photo-not-clear-from-list');
+      await button(page, 'Back').click();
+      await button(page, 'Close').click();
       await button(page, 'White blouse top, Please check').click();
       await check('photos-check');
       await button(page, 'Cancel').click();
@@ -237,6 +243,18 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await page.getByLabel('Name').scrollIntoViewIfNeeded();
       await check('outfit-delete');
       await button(page, 'Back').click();
+      // The trousers turn out to be a shirt, on another phone.
+      backend.items.get(trousers).kind = 'shirt';
+      await page.reload();
+      await tab(page, 'Outfits').click();
+      await page.getByRole('button', { name: /^Monday meeting.*Nov 2025$/ }).click();
+      await expect(page.getByText('Choose a top and a bottom to save it.')).toBeVisible();
+      await check('outfit-changed-piece');
+      await button(page, 'Back').click();
+      await tab(page, 'Closet').click();
+      await button(page, 'Favourites').click();
+      await expect(page.getByText(/^Your favourite outfit isn't ready/)).toBeVisible();
+      await check('home-favourite-not-ready');
       await tab(page, 'You').click();
       await expect(title(page, 'Priyadarshini')).toBeVisible();
       await check('profile');
@@ -259,6 +277,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
       await googleButton(page).click();
       await expect(page.getByText(/offline/)).toBeVisible();
       await check('welcome-back');
+      await button(page, 'Not you? Clear this phone').click();
+      await check('welcome-back-clear');
 
       if (large) return;
       await page.evaluate(() => localStorage.clear());

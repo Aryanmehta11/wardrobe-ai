@@ -9,6 +9,16 @@ export async function keepPhoto(uri: string, _userId: string, _id: string): Prom
   });
 }
 
-export function dropPhoto(_uri: string) {}
+declare global {
+  interface Window {
+    droppedPhotos?: string[];
+  }
+}
+
+export function dropPhoto(uri: string) {
+  window.droppedPhotos = [...(window.droppedPhotos ?? []), uri];
+}
+
+export function clearPicked() {}
 
 export function forgetPhotos() {}

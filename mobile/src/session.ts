@@ -3,6 +3,7 @@ import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAppActive, onReturnLink, returnAddress } from './platform';
+import { stopSavingPhotos } from './savePhotos';
 import { forgetPhotos } from './scan/waiting';
 import { phone, SESSION_KEY, supabase, SUPABASE_KEY, SUPABASE_URL, timedFetch } from './supabase';
 
@@ -105,6 +106,7 @@ export function useSession() {
   const signOut = useCallback(async () => {
     const session = await read<Session>(SESSION_KEY);
     phone.locked = true;
+    stopSavingPhotos();
     try {
       await phone.clear();
       forgetPhotos();
