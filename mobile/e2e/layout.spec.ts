@@ -1,5 +1,13 @@
 import type { Page } from '@playwright/test';
+import type { Scan } from '../src/scan/result';
 import { expect, googleButton, hoursLater, signIn, test, title } from './backend';
+import { button, choosePhoto, KURTI, scan } from './scanner';
+
+declare global {
+  interface Window {
+    finishScan?: () => void;
+  }
+}
 
 /** The browser has no phone text-size setting, so grow the text the way Android does. */
 async function largeText(page: Page) {
@@ -18,7 +26,15 @@ async function expectTidy(page: Page) {
   const problems = await page.evaluate(() => {
     const found: string[] = [];
     const texts = [...document.querySelectorAll<HTMLElement>('[dir="auto"]')].filter((e) => e.textContent);
-    const boxes = texts.map((e) => ({ text: e.textContent!, box: e.getBoundingClientRect(), el: e }));
+    /** The part of it that shows: a list can scroll underneath a fixed button bar. */
+    const visible = (e: HTMLElement) => {
+      const { left, right, top, bottom } = e.getBoundingClientRect();
+      let list = e.parentElement;
+      while (list && getComputedStyle(list).overflowY !== 'auto') list = list.parentElement;
+      const frame = list?.getBoundingClientRect() ?? { top: -Infinity, bottom: Infinity };
+      return { left, right, top: Math.max(top, frame.top), bottom: Math.min(bottom, frame.bottom) };
+    };
+    const boxes = texts.map((e) => ({ text: e.textContent!, box: visible(e), el: e })).filter(({ box }) => box.top < box.bottom);
     for (const { text, box, el } of boxes) {
       if (box.left < 15.5 || box.right > innerWidth - 15.5) found.push(`too near the side: ${text}`);
       if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 6) found.push(`cut off: ${text}`);
@@ -51,6 +67,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
         await expectTidy(page);
       };
 
+      await page.addInitScript((dark) => {
+        window.testScan = () => new Promise((done) => (window.finishScan = () => done(dark)));
+      }, { ...KURTI, problem: 'dark' } as Scan);
       await page.goto('/');
       await expect(googleButton(page)).toBeVisible();
       if (!large) await expect(googleButton(page)).toBeInViewport({ ratio: 1 });
@@ -58,8 +77,27 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }
 
       backend.displayName = 'Priyadarshini Venkataraman';
       await signIn(page, "Priyadarshini's closet");
-      await page.getByRole('button', { name: 'Scan' }).click();
-      await expect(page.getByText(/next update/)).toBeVisible();
+      await check('home-empty');
+      await scan(page);
+      await expect(page.getByText('Looking at your photo…')).toBeVisible();
+      await check('scanning');
+      await page.evaluate(() => window.finishScan!());
+      await expect(title(page, "It's too dark to see the colour")).toBeVisible();
+      await check('photo-not-clear');
+      await button(page, 'Fill in the details myself').click();
+      await check('check-by-hand');
+      await page.evaluate((good) => (window.testScan = async () => good), { ...KURTI, kinds: ['ghagra', 'skirt', 'gown'] as Scan['kinds'] });
+      await button(page, 'Scan again').click();
+      await expect(title(page, 'Add clothes')).toBeVisible();
+      await check('camera');
+      await choosePhoto(page);
+      await expect(title(page, 'Mustard ghagra or lehenga skirt')).toBeVisible();
+      await check('check');
+      await button(page, 'Save to my closet').click();
+      await expect(title(page, "It's in your closet")).toBeVisible();
+      await check('saved');
+      await button(page, 'Done').click();
+      await expect(page.getByText('Mustard ghagra or lehenga skirt')).toBeVisible();
       await check('home');
       // Only the words, not the whole bottom strip, may sign her out.
       expect((await page.getByRole('button', { name: 'Sign out' }).boundingBox())!.width).toBeLessThan(viewport.width * 0.6);

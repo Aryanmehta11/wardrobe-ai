@@ -5,14 +5,14 @@ import { color, font } from '../look';
 type Props = {
   label: string;
   onPress: () => void;
-  /** main: plum. onPlum: white, for plum screens. quiet: words only. */
-  kind: 'main' | 'onPlum' | 'quiet';
+  /** main: plum. onPlum: white, for plum and dark screens. onDark: an outline, for dark screens. quiet: words only. */
+  kind: 'main' | 'onPlum' | 'onDark' | 'quiet';
   icon?: React.ReactNode;
   busy?: boolean;
 };
 
 export default function Button({ label, onPress, kind, icon, busy = false }: Props) {
-  const textColor = kind === 'main' ? color.white : color.plumDark;
+  const textColor = kind === 'main' || kind === 'onDark' ? color.white : color.plumDark;
   return (
     <Pressable
       role="button"
@@ -31,6 +31,7 @@ const styles = StyleSheet.create({
   base: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 18, paddingVertical: 10 },
   main: { borderRadius: 24, backgroundColor: color.plum },
   onPlum: { minHeight: 56, borderRadius: 14, backgroundColor: color.white },
+  onDark: { minHeight: 56, borderRadius: 14, borderWidth: 1.5, borderColor: '#8D8498' },
   quiet: { alignSelf: 'center', borderRadius: 24 },
   pressed: { opacity: 0.8 },
   label: { flexShrink: 1, textAlign: 'center', fontFamily: font.button, fontSize: 16 },

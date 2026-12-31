@@ -140,3 +140,11 @@ export function CameraIcon({ color }: { color: string }) {
     </Svg>
   );
 }
+
+export function CloseIcon({ color }: { color: string }) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round">
+      <Path d="M6 6 18 18M18 6 6 18" />
+    </Svg>
+  );
+}

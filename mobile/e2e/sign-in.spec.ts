@@ -96,14 +96,6 @@ test.describe('Home', () => {
     await expect(page.getByRole('tab')).toHaveCount(0);
   });
 
-  test('Scan says honestly that scanning is not here yet', async ({ page }) => {
-    await signIn(page);
-    await expect(page.getByText(/next update/)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Scan' }).click();
-    await expect(page.locator('[aria-live="polite"]')).toHaveText('Scanning comes in the next update. Then you can add your first piece here.');
-    await expect(page.getByText(/Tap Scan/)).toHaveCount(0);
-  });
-
   for (const blank of ['', '   ']) {
     test(`is called "Your closet" when her name is ${JSON.stringify(blank)}`, async ({ page, backend }) => {
       backend.displayName = blank;
@@ -141,7 +133,7 @@ test.describe('Home', () => {
     await signIn(page);
     await expect.poll(() => backend.count('PATCH', '/rest/v1/profiles')).toBeGreaterThan(0);
     await expect(title(page, "Rhea's closet")).toBeVisible();
-    await expect(page.locator('[aria-live]')).toHaveText('Tap Scan to add your first piece.');
+    await expect(page.locator('[aria-live]')).toHaveText('');
   });
 });
 

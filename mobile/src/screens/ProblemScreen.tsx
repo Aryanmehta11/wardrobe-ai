@@ -1,0 +1,40 @@
+import { StatusBar } from 'expo-status-bar';
+import React from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Button from '../components/Button';
+import { color, font, HEADING_MAX_SCALE } from '../look';
+
+const REASONS = {
+  dark: ["It's too dark to see the colour", 'Move near a window or turn on a light, then try again.'],
+  nothing: ["I can't find any clothes here", 'Lay one piece on a plain surface, with some space around it.'],
+  failed: ["That scan didn't work", 'Try again, or fill in the details yourself.'],
+} as const;
+
+type Props = { why: keyof typeof REASONS; picture: string | null; onRetake: () => void; onByHand: () => void };
+
+export default function ProblemScreen({ why, picture, onRetake, onByHand }: Props) {
+  const insets = useSafeAreaInsets();
+  const [title, advice] = REASONS[why];
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }]}>
+      <StatusBar style="light" />
+      <View style={styles.picture}>{picture && <Image source={{ uri: picture }} style={styles.image} resizeMode="contain" />}</View>
+      <View style={{ flexGrow: 1, gap: 10 }}>
+        <Text role="heading" style={styles.title} maxFontSizeMultiplier={HEADING_MAX_SCALE}>{title}</Text>
+        <Text style={styles.advice}>{advice}</Text>
+      </View>
+      <Button kind="onPlum" label="Take it again" onPress={onRetake} />
+      <Button kind="onDark" label="Fill in the details myself" onPress={onByHand} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.ink },
+  content: { flexGrow: 1, paddingHorizontal: 20, gap: 12 },
+  picture: { height: 300, marginBottom: 12, padding: 20, borderRadius: 24, backgroundColor: '#2B2631' },
+  image: { flex: 1 },
+  title: { fontFamily: font.heading, fontSize: 28, lineHeight: 33, color: color.white },
+  advice: { fontFamily: font.text, fontSize: 17, lineHeight: 24, color: '#E4E0E8' },
+});

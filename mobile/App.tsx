@@ -6,7 +6,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { color } from './src/look';
-import HomeScreen from './src/screens/HomeScreen';
+import Closet from './src/screens/Closet';
 import SignInScreen from './src/screens/SignInScreen';
 import { useSession } from './src/session';
 
@@ -21,7 +21,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       {view.at === 'home' ? (
-        <HomeScreen name={view.name} onSignOut={signOut} />
+        <Closet userId={view.userId} name={view.name} onSignOut={signOut} />
       ) : (
         <SignInScreen
           key={view.at}

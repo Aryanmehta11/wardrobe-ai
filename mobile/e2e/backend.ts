@@ -1,7 +1,11 @@
+import { Buffer } from 'node:buffer';
 import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 
 const SUPABASE = 'https://pnqnvjedqwvmzvxbgdkg.supabase.co';
 export const USER_ID = '11111111-1111-4111-8111-111111111111';
+
+/** A small mustard square, as WebP. */
+export const PICTURE = Buffer.from('UklGRlgAAABXRUJQVlA4IEwAAABQBACdASo8AFoAPpFIoEylpCMiIWgAsBIJaQDU9oAACzIkSJEiRIkSJEfQAP7iRr//ME/X758+Qv/o+uEWVTvgY2T/1hGcsqQAAAAA', 'base64');
 
 type Call = { method: string; path: string; query: URLSearchParams; body: any };
 
@@ -21,7 +25,14 @@ export class Backend {
   profile: 'ok' | 'server error' = 'ok';
   /** The profile answer arrives only after this. */
   profileDelay: Promise<void> = Promise.resolve();
+  userId = USER_ID;
   lastActive: 'ok' | 'server error' = 'ok';
+  /** Her saved clothes and photos, kept like the real database: one row per id. */
+  items = new Map<string, any>();
+  photos = new Map<string, number>();
+  corrections: any[] = [];
+  /** The first saves that fail, and where. */
+  failSaves: ('photo' | 'item' | 'answer lost')[] = [];
   calls: Call[] = [];
   unexpected: string[] = [];
   /** The clock the fake tokens are issued against, in ms. */
@@ -37,12 +48,12 @@ export class Backend {
     const expires_at = Math.floor(this.now() / 1000) + 3600;
     const part = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '');
     return {
-      access_token: `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: USER_ID, exp: expires_at, tag })}.c2ln`,
+      access_token: `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: this.userId, exp: expires_at, tag })}.c2ln`,
       token_type: 'bearer',
       expires_in: 3600,
       expires_at,
       refresh_token: `refresh-${tag}`,
-      user: { id: USER_ID, aud: 'authenticated', email: 'rhea@example.com', app_metadata: {}, user_metadata: { full_name: this.googleName }, created_at: '2026-01-01T00:00:00Z' },
+      user: { id: this.userId, aud: 'authenticated', email: 'rhea@example.com', app_metadata: {}, user_metadata: { full_name: this.googleName }, created_at: '2026-01-01T00:00:00Z' },
     };
   }
 
@@ -57,11 +68,33 @@ export class Backend {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const json = (status: number, body: unknown) => route.fulfill({ status, headers, json: body });
-    const call = { method: request.method(), path: url.pathname, query: url.searchParams, body: request.postDataJSON() };
+    const isPhoto = url.pathname.startsWith('/storage/v1/object/clothes/');
+    const call = { method: request.method(), path: url.pathname, query: url.searchParams, body: isPhoto ? null : request.postDataJSON() };
     this.calls.push(call);
     if (this.offline) return route.abort('internetdisconnected');
 
+    if (isPhoto && call.method === 'POST') {
+      if (this.failSaves[0] === 'photo') return this.failSaves.shift(), route.abort('internetdisconnected');
+      this.photos.set(call.path.split('/clothes/')[1], request.postDataBuffer()?.length ?? 0);
+      return json(200, { Id: 'x', Key: call.path });
+    }
+    if (call.path.startsWith('/storage/v1/object/sign/clothes/')) return route.fulfill({ contentType: 'image/webp', body: PICTURE });
+
     switch (`${call.method} ${call.path}`) {
+      case 'GET /rest/v1/items':
+        return json(200, [...this.items.values()].reverse());
+      case 'POST /rest/v1/items': {
+        const failure = ['item', 'answer lost'].includes(this.failSaves[0]) && this.failSaves.shift();
+        if (failure !== 'item') this.items.set(call.body.id, call.body);
+        return failure ? route.abort('internetdisconnected') : route.fulfill({ status: 201, headers });
+      }
+      case 'POST /rest/v1/scan_corrections':
+        this.corrections.push(...call.body);
+        return route.fulfill({ status: 201, headers });
+      case 'POST /rest/v1/scan_log':
+        return route.fulfill({ status: 201, headers });
+      case 'POST /storage/v1/object/sign/clothes':
+        return json(200, call.body.paths.map((path: string) => ({ path, error: null, signedURL: `/object/sign/clothes/${path}?token=t` })));
       case 'GET /auth/v1/health':
         return json(this.health, {});
       case 'GET /auth/v1/authorize': {
